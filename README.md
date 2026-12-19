@@ -91,3 +91,36 @@ kimi-k2.6:cloud melalui Ollama di 127.0.0.1:11434. Konten teks permintaan diteru
 ke cloud. GET /v1/ollama?cloud=true memeriksa ketersediaan nama model saja.
 Login dan kuota penyedia tetap diperlukan. Jangan aktifkan cloud untuk materi yang
 tidak boleh dikirim keluar. Backend tetap harus dijalankan di loopback.
+
+### Benchmark Qwen lokal
+Dari repo backend, biarkan Ollama hidup dan hentikan server Oratio agar tidak ada
+beban ganda. Jalankan `.venv/bin/python benchmark.py` untuk tiga putaran
+atau tambahkan `--rounds 1` untuk pemeriksaan singkat. Jalankan
+`.venv/bin/python benchmark.py --stress` untuk mengulang baseline lalu menjalankan
+beban paralel HuBERT dan Whisper. Mode kedua memerlukan macOS dengan suara
+sistem terpasang, bobot lokal, dependensi kedua model dan H1_CHECKPOINT
+(lokasi bawaan sama dengan run-ser.sh). Audio sintetis dari say hanya dipakai
+untuk beban komputasi, bukan untuk mengukur akurasi transkripsi atau emosi.
+Periode target HuBERT 1,25 detik dan Whisper 6 detik. Ini uji beban, bukan
+replikasi waktu pemakaian aplikasi. Tidak mengunduh model atau memakai cloud.
+
+File oratio-benchmark.json atau oratio-benchmark-stress.json diperbarui setelah
+tiap permintaan. Salin dahulu sebelum mengulang bila ingin menyimpan hasil lama.
+Bandingkan median waktu, jumlah usable, rejections, load_ms dan tindakan.
+Plan memakai lima potongan slide ERP contoh. Dua tes keputusan terpisah memakai
+bank kontrol yang sama, bukan hasil plan, agar kegagalan plan tidak menutupi
+performa keputusan. Pemeriksaan memakai validator backend tanpa fallback.
+Lima detik adalah batas keputusan aplikasi. Skrip sengaja menunggu lebih lama
+agar jawaban valid yang telat dapat dibedakan dari penolakan. Batas HTTP 40
+detik dan batas keseluruhan per percobaan 45 detik. Pengamatan pertama bisa
+mencakup pemuatan awal. P95 tiga putaran hanya nilai maksimum. rss_mib merupakan
+sampel RSS setelah tiap permintaan, bukan puncak penggunaan memori atau ukuran
+memori GPU. Beban paralel dijalankan setelah solo, sehingga cache mungkin lebih
+hangat. Gunakan beberapa pengulangan untuk interpretasi.
+
+Tinjau tiap pertanyaan dengan membaca sumber yang dirujuk. Periksa apakah
+premisnya didukung materi, apakah menguji risiko spesifik dan apakah menanggapi
+jawaban terakhir tanpa mengulang hal yang sudah dijelaskan. Catat masing-masing
+sebagai ya atau tidak. Pertanyaan yang lulus validator belum tentu relevan.
+Bandingkan vague dan specific. Jawaban samar seharusnya mengundang pendalaman,
+jawaban spesifik bisa diikuti uji kasus gagal yang baru atau topik berikutnya.

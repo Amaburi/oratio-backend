@@ -17,7 +17,7 @@ async def check():
                     question="Mengapa metode ini dipilih?",
                     answer="Saya memilih model yang lebih ringan agar waktu respons tetap singkat.")
     try:
-        result = verify_probe(sample, await ask_ollama(sample))
+        result = verify_probe(sample, await ask_ollama(sample, {"attempts": 0}))
         print("Ollama siap.", result.question)
     except ValueError:
         print("Ollama merespons tetapi pertanyaan tidak lolos pemeriksaan. Coba lagi.")

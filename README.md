@@ -78,3 +78,16 @@ validasi (502), dan koneksi atau model tidak tersedia (503 dengan detail).
 Waktu server mencakup semua percobaan. Untuk /v1/examine, load_ms, prompt_eval_ms
 dan eval_ms menjumlahkan durasi yang dilaporkan Ollama pada respons yang diterima.
 Model dipertahankan selama 15 menit setelah panggilan untuk mengurangi pemuatan ulang.
+
+### 0.9.1.2 · Bank pertanyaan
+Untuk klien adaptive, /v1/examine memakai satu permintaan per giliran. Tanpa riwayat,
+anggaran awal 45 detik berjalan saat presentasi. Setiap kartu diperiksa terpisah.
+Setelah ada riwayat, batas keputusan 5 detik di luar waktu Whisper. Ini batas tunggu,
+bukan jaminan kecepatan. Field rejections menyimpan kode validasi tanpa isi materi.
+Pemeriksaan tumpang tindih istilah bersifat heuristik dan tidak memverifikasi kebenaran klaim.
+
+Default qwen2.5:3b. Jika pengguna memilih Kimi pada sesi materi, cloud=true memilih
+kimi-k2.6:cloud melalui Ollama di 127.0.0.1:11434. Konten teks permintaan diteruskan
+ke cloud. GET /v1/ollama?cloud=true memeriksa ketersediaan nama model saja.
+Login dan kuota penyedia tetap diperlukan. Jangan aktifkan cloud untuk materi yang
+tidak boleh dikirim keluar. Backend tetap harus dijalankan di loopback.

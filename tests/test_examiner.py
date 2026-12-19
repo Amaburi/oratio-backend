@@ -95,3 +95,43 @@ class AdaptiveTests(unittest.TestCase):
             self.assertEqual(r.status_code,200)
             self.assertEqual(r.json()["attempts"],2)
             self.assertEqual(r.json()["eval_ms"],14)
+
+    def run_turn(self, output, **changes):
+        import httpx, json
+        payload=self.exam.model_dump() | {"adaptive": True} | changes
+        response=httpx.Response(200,request=httpx.Request("POST","http://localhost"),
+            json={"message":{"content":json.dumps(output)}})
+        with TestClient(create_app()) as c, patch("httpx.AsyncClient.post",return_value=response) as post:
+            r=c.post("/v1/examine",headers={"origin":"http://localhost:5173"},json=payload)
+            self.assertEqual(post.call_count,1)
+            return r.json(),post.call_args.kwargs["json"]
+
+    def test_partial_plan_and_local_default(self):
+        good=dict(source=5,question="Jika penutur berubah, seberapa stabil akurasi INESCO?")
+        other=dict(id=6,slide=4,text="Pengukuran latensi pada perangkat berbeda")
+        second=dict(source=6,question="Jika perangkat berubah, seberapa besar dampak pada latensi?")
+        result,request=self.run_turn(dict(cards=[good,good,dict(source=99,question=good["question"]),second]),
+                                     candidates=[self.source.model_dump(),other])
+        self.assertEqual(request["model"],"qwen2.5:3b")
+        self.assertEqual(result["bank"],[second])
+        self.assertEqual(result["rejections"],["duplicate","source_unknown"])
+        self.assertEqual(result["attempts"],1)
+
+    def test_short_route_and_cloud_opt_in(self):
+        other=dict(id=6,slide=4,text="Pengukuran latensi pada perangkat berbeda")
+        card=dict(source=6,question="Jika perangkat berubah, seberapa besar dampak pada latensi?")
+        data=dict(current=self.source.model_dump(),history=[self.turn.model_dump()],
+                  prepared=[card],candidates=[other],manuscript="private manuscript")
+        result,request=self.run_turn(dict(action="ask",source=6,question=""),cloud=True,**data)
+        self.assertEqual(request["model"],"kimi-k2.6:cloud")
+        self.assertNotIn("private manuscript",str(request))
+        self.assertEqual(result["question"],card["question"])
+        result,_=self.run_turn(dict(action="finish",source=0,question=""),**data)
+        self.assertEqual(result["action"],"finish")
+        result,_=self.run_turn(dict(action="probe",source=5,question="Bagaimana INESCO mewakili penutur Indonesia?"),probe_allowed=True,**data)
+        self.assertEqual(result["action"],"probe")
+
+    def test_rejection_has_no_text(self):
+        result,_=self.run_turn(dict(cards=[dict(source=5,question="Bagaimana Anda mengukur latensi rahasia?")]))
+        self.assertIn("topic_mismatch",result["rejections"])
+        self.assertNotIn("rahasia",str(result))

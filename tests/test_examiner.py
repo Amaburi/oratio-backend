@@ -62,3 +62,36 @@ class AdaptiveTests(unittest.TestCase):
                          "Bagaimana Anda menguji akurasi model?"]:
             with self.assertRaises(ValueError):
                 validate(self.exam, self.decision.model_copy(update=dict(question=question)))
+
+    def test_diagnostics(self):
+        import httpx
+        headers={"origin":"http://localhost:5173"}
+        with TestClient(create_app()) as c, patch("app.dialogue.installed") as check:
+            self.assertEqual(c.get("/v1/ollama").status_code,403)
+            for ready in (True,False):
+                check.return_value=ready
+                r=c.get("/v1/ollama",headers=headers)
+                self.assertEqual(r.status_code,200 if ready else 503)
+                if not ready:
+                    self.assertEqual(r.json()["detail"],"model_missing")
+            for exc,reason in [(TimeoutError(),"ollama_timeout"),(httpx.ConnectError("local"),"ollama_offline"),
+                               (ValueError("private"),"ungrounded"),
+                               (httpx.HTTPStatusError("private",request=httpx.Request("POST","http://localhost"),response=httpx.Response(404)),"model_missing")]:
+                with patch("app.dialogue.decide",side_effect=exc):
+                    r=c.post("/v1/examine",headers=headers,json=self.exam.model_dump())
+                    self.assertEqual(r.json()["detail"],reason)
+                    self.assertIn("llm_ms",r.json())
+                    self.assertNotIn("private",r.text)
+
+    def test_retry_metrics(self):
+        import httpx
+        bad=self.decision.model_copy(update=dict(question="Apa buktinya?"))
+        responses=[httpx.Response(200, request=httpx.Request("POST","http://localhost"),
+            json=dict(message=dict(content=d.model_dump_json()),load_duration=3000000,
+                      prompt_eval_duration=4000000,eval_duration=7000000))
+                   for d in (bad,self.decision)]
+        with TestClient(create_app()) as c, patch("httpx.AsyncClient.post",side_effect=responses):
+            r=c.post("/v1/examine",headers={"origin":"http://localhost:5173"},json=self.exam.model_dump())
+            self.assertEqual(r.status_code,200)
+            self.assertEqual(r.json()["attempts"],2)
+            self.assertEqual(r.json()["eval_ms"],14)

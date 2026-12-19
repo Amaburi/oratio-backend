@@ -35,7 +35,7 @@ class TestDialogue(TestCase):
             fn.return_value=Probe(anchor="data lain",question="Mengapa data lain ditolak?")
             self.assertEqual(self.c.post("/v1/follow-up",headers=origin,json=answer).status_code,502)
             fn.side_effect=TimeoutError()
-            self.assertEqual(self.c.post("/v1/follow-up",headers=origin,json=answer).status_code,503)
+            self.assertEqual(self.c.post("/v1/follow-up",headers=origin,json=answer).status_code,504)
 
     def test_no_answer_echo(self):
         r=self.c.post("/v1/follow-up",headers=origin,json=answer|{"answer":"privat"})

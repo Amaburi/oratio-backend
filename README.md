@@ -70,3 +70,11 @@ Jalankan `sh run-ser.sh` untuk mode HuBERT. Lokasi bawaan adalah
 dapat mengganti lokasi. Cache HuBERT lokal tetap diperlukan. Satu jendela sintetis
 memeriksa inferensi saat startup sebelum /health siap. Tidak dihitung dalam hasil.
 Gunakan `sh run.sh` tanpa H1_CHECKPOINT untuk mode tanpa model.
+
+### Hotfix 0.9.1.1
+GET /v1/ollama memeriksa daftar model lokal dari origin frontend yang diizinkan.
+POST /v1/examine dan /v1/follow-up membedakan timeout (504), keluaran gagal
+validasi (502), dan koneksi atau model tidak tersedia (503 dengan detail).
+Waktu server mencakup semua percobaan. Untuk /v1/examine, load_ms, prompt_eval_ms
+dan eval_ms menjumlahkan durasi yang dilaporkan Ollama pada respons yang diterima.
+Model dipertahankan selama 15 menit setelah panggilan untuk mengurangi pemuatan ulang.

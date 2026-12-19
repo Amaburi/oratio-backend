@@ -7,6 +7,7 @@ from time import perf_counter
 import httpx
 import numpy as np
 from fastapi import HTTPException, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
@@ -52,12 +53,13 @@ spesifik jawaban dengan mempertimbangkan kutipan naskah jika ada. Jangan ulangi
 pertanyaan awal, jangan mengarang fakta atau menilai emosi. Kembalikan JSON saja."""
 
 
-async def ask_ollama(answer):
-    payload = dict(model="qwen2.5:3b", stream=False, format=Probe.model_json_schema(),
+async def ask_ollama(answer, stats):
+    payload = dict(model="qwen2.5:3b", keep_alive="15m", stream=False, format=Probe.model_json_schema(),
                    options=dict(temperature=.15, num_predict=180, num_ctx=4096),
                    messages=[dict(role="system", content=SYSTEM),
                              dict(role="user", content=answer.model_dump_json())])
     async with httpx.AsyncClient(trust_env=False, timeout=60) as client:
+        stats["attempts"] += 1
         res = await client.post("http://127.0.0.1:11434/api/chat", json=payload)
         res.raise_for_status()
         return Probe.model_validate_json(res.json()["message"]["content"])
@@ -85,6 +87,30 @@ async def body(request, kind, size):
     return data
 
 
+def failure(error, start, stats):
+    if isinstance(error, (TimeoutError, httpx.TimeoutException)):
+        code, detail = 504, "ollama_timeout"
+    elif isinstance(error, httpx.HTTPStatusError):
+        status = error.response.status_code
+        stats["upstream_status"] = status
+        code, detail = 503, ("model_missing" if status == 404 else "ollama_http")
+    elif isinstance(error, httpx.ConnectError):
+        code, detail = 503, "ollama_offline"
+    elif isinstance(error, httpx.HTTPError):
+        code, detail = 503, "ollama_transport"
+    else:
+        code, detail = 502, "ungrounded"
+    return JSONResponse(dict(detail=detail, llm_ms=round((perf_counter()-start)*1000),
+                             **stats), status_code=code)
+
+
+async def installed():
+    async with httpx.AsyncClient(trust_env=False, timeout=2) as client:
+        response = await client.get("http://127.0.0.1:11434/api/tags")
+        response.raise_for_status()
+        return any(m["name"] == "qwen2.5:3b" for m in response.json()["models"])
+
+
 def register(api, origins):
     api.add_middleware(CORSMiddleware, allow_origins=list(origins),
                        allow_methods=["POST"], allow_headers=["Content-Type"])
@@ -95,6 +121,21 @@ def register(api, origins):
             raise HTTPException(403, "origin")
         if gate.locked():
             raise HTTPException(429, "busy")
+
+    @api.get("/v1/ollama")
+    async def diagnose(request: Request):
+        if request.headers.get("origin") not in origins:
+            raise HTTPException(403, "origin")
+        start = perf_counter()
+        try:
+            available = await asyncio.wait_for(installed(), 2.5)
+        except (TimeoutError, httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+            if isinstance(exc, (KeyError, TypeError, ValueError)):
+                return JSONResponse({"detail":"ollama_protocol"}, status_code=502)
+            return failure(exc, start, {})
+        if not available:
+            return JSONResponse({"detail":"model_missing"}, status_code=503)
+        return dict(model="qwen2.5:3b", available=True)
 
     @api.post("/v1/transcribe")
     async def speech(request: Request):
@@ -128,13 +169,12 @@ def register(api, origins):
         check(request)
         async with gate:
             start = perf_counter()
+            stats = {"attempts": 0}
             try:
-                probe = verify_probe(a, await asyncio.wait_for(ask_ollama(a), 65))
-            except (TimeoutError, httpx.HTTPError):
-                raise HTTPException(503, "ollama_unavailable") from None
-            except (KeyError, TypeError, ValueError):
-                raise HTTPException(502, "ungrounded") from None
-            return dict(**probe.model_dump(), llm_ms=round((perf_counter()-start)*1000))
+                probe = verify_probe(a, await asyncio.wait_for(ask_ollama(a, stats), 17))
+            except (TimeoutError, httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+                return failure(exc, start, stats)
+            return dict(**probe.model_dump(), **stats, llm_ms=round((perf_counter()-start)*1000))
 
     @api.post("/v1/examine")
     async def examine(request: Request):
@@ -147,10 +187,9 @@ def register(api, origins):
         check(request)
         async with gate:
             start = perf_counter()
+            stats = {"attempts": 0}
             try:
-                decision = await asyncio.wait_for(decide(exam), 17 if exam.history else 45)
-            except (TimeoutError, httpx.HTTPError):
-                raise HTTPException(503, "ollama_unavailable") from None
-            except ValueError:
-                raise HTTPException(502, "ungrounded") from None
-            return dict(**decision.model_dump(), llm_ms=round((perf_counter()-start)*1000))
+                decision = await asyncio.wait_for(decide(exam, stats), 17 if exam.history else 45)
+            except (TimeoutError, httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+                return failure(exc, start, stats)
+            return dict(**decision.model_dump(), **stats, llm_ms=round((perf_counter()-start)*1000))

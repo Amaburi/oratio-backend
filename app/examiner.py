@@ -113,19 +113,26 @@ def validate(exam, d):
     return d
 
 
-async def decide(exam):
+async def decide(exam, stats):
     messages = [dict(role="system", content=PROMPT),
                 dict(role="user", content=exam.model_dump_json())]
     async with httpx.AsyncClient(trust_env=False, timeout=40) as client:
         for attempt in range(2):
+            stats["attempts"] += 1
             res = await client.post("http://127.0.0.1:11434/api/chat", json=dict(
-                model="qwen2.5:3b", stream=False, format=Decision.model_json_schema(),
-                options=dict(temperature=.15, num_predict=220, num_ctx=8192),
+                model="qwen2.5:3b", keep_alive="15m", stream=False, format=Decision.model_json_schema(),
+                options=dict(temperature=.15, num_predict=160, num_ctx=8192),
                 messages=messages))
             res.raise_for_status()
             raw = ""
             try:
-                raw = res.json()["message"]["content"]
+                body = res.json()
+                for key in ("load_duration", "prompt_eval_duration", "eval_duration"):
+                    value = body.get(key) if isinstance(body, dict) else None
+                    if isinstance(value, int) and value >= 0:
+                        field = key.replace("_duration", "_ms")
+                        stats[field] = stats.get(field, 0) + round(value / 1e6)
+                raw = body["message"]["content"]
                 return validate(exam, Decision.model_validate_json(raw))
             except (ValueError, KeyError, TypeError) as error:
                 if attempt:

@@ -148,7 +148,7 @@ def register(api, origins):
         async with gate:
             start = perf_counter()
             try:
-                decision = await asyncio.wait_for(decide(exam), 45)
+                decision = await asyncio.wait_for(decide(exam), 17 if exam.history else 45)
             except (TimeoutError, httpx.HTTPError):
                 raise HTTPException(503, "ollama_unavailable") from None
             except ValueError:

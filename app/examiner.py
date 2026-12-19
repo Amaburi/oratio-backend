@@ -48,8 +48,15 @@ Prioritaskan kelemahan bukti, pilihan metode, asumsi dan interpretasi angka.
 probe: hanya bila probe_allowed dan jawaban terakhir menyisakan masalah penting,
 gunakan current dan tanggapi isi jawaban itu. Jangan mendalami jawaban yang cukup.
 Untuk ask/probe isi source dengan id (bukan nomor slide), evidence dengan frasa
-persis dari text sumber tersebut dan gunakan frasa itu dalam question. Ajukan satu
-pertanyaan spesifik dalam bahasa Indonesia berakhiran ?. Jangan ulang pertanyaan.
+persis dari text sumber tersebut sebagai bukti internal. Dalam question gunakan
+satu istilah teknis dari evidence, tanpa mengutip judul, nomor slide atau daftar.
+Uji satu titik rawan. Bayangkan kondisi yang membuat klaim gagal, pembanding
+yang bisa membalik hasil, atau cara membedakan dua penyebab. Pilih yang relevan.
+Misal untuk nomor unik: Jika dua pengajuan masuk bersamaan, apa yang mencegah
+nomor ganda? Jangan pakai contoh ini untuk topik lain. Jangan mengarang fakta.
+Untuk probe, kaitkan istilah dari jawaban terakhir dengan celah yang belum dijawab.
+Hindari permintaan contoh umum atau sekadar alasan memilih metode. Satu pertanyaan
+lisan Indonesia, maksimal 165 karakter, akhiri dengan ?. Jangan ulang sudut uji.
 finish: jika tidak ada lagi persoalan penting atau semua sudah dijelaskan. Hanya
 setelah ada history. Jika more true, perhatikan overview topik tersisa sebelum berhenti. Jangan paksa menanyakan setiap slide. Isi source 0, evidence dan question kosong.
 Tidak ada jumlah pertanyaan wajib. Keluarkan hanya JSON."""
@@ -57,6 +64,14 @@ Tidak ada jumlah pertanyaan wajib. Keluarkan hanya JSON."""
 
 def norm(text):
     return " ".join(text.casefold().split())
+
+
+def terms(text):
+    return set(re.findall(r"\w{2,}", norm(text))) - set(
+        "apa jika mengapa bagaimana apakah yang akan untuk dengan dari pada di ke dan "
+        "atau saya anda saudara ini itu dalam karena tidak adalah ada bisa menggunakan "
+        "hasil metode tujuan data sistem aplikasi penelitian secara tersebut".split()
+    )
 
 
 def validate(exam, d):
@@ -76,10 +91,25 @@ def validate(exam, d):
     source = next((s for s in sources if s.id == d.source), None)
     phrase, q = norm(d.evidence), norm(d.question)
     if (not source or len(phrase) < 3 or phrase not in norm(source.text)
-            or phrase not in q or len(q) < 15 or q.count("?") != 1
+            or not terms(phrase).intersection(terms(q)) or not 15 <= len(q) <= 165 or q.count("?") != 1
             or not q.endswith("?") or re.search(r"https?://|[<>\n]", d.question)
             or any(norm(t.question) == q for t in exam.history)):
         raise ValueError("unverified question")
+    if re.search(r"apa bukti utama yang mendukung|contoh konkret dari penelitian|"
+                 r"pada slide|[“”]|\d+\s*/\s*[a-z]{3}", q):
+        raise ValueError("Jangan bacakan slide. Uji satu kondisi kegagalan.")
+    if not re.search(r"jika|bila|seandainya|gagal|risiko|kelemahan|batas|bias|banding|"
+                     r"berbeda|membedakan|memastikan|menjamin|mencegah|mewakili|"
+                     r"menguji|membuktikan|valid|pengaruh|dampak|tanpa|berubah|"
+                     r"sejauh|seberapa|akibat|alternatif|dibantah|menolak|meski", q):
+        raise ValueError("Uji risiko, pembanding atau dampak bila asumsi salah.")
+    tokens = terms(q)
+    for turn in exam.history:
+        old = terms(turn.question)
+        if len(tokens & old) >= .75 * len(tokens | old):
+            raise ValueError("Sudut uji berulang. Pilih masalah lain.")
+    if d.action == "probe" and not tokens.intersection(terms(exam.history[-1].answer)):
+        raise ValueError("Tanggapi satu istilah dari jawaban terakhir atau pilih ask.")
     return d
 
 
@@ -93,9 +123,15 @@ async def decide(exam):
                 options=dict(temperature=.15, num_predict=220, num_ctx=8192),
                 messages=messages))
             res.raise_for_status()
+            raw = ""
             try:
-                return validate(exam, Decision.model_validate_json(res.json()["message"]["content"]))
-            except (ValueError, KeyError, TypeError):
+                raw = res.json()["message"]["content"]
+                return validate(exam, Decision.model_validate_json(raw))
+            except (ValueError, KeyError, TypeError) as error:
                 if attempt:
                     raise ValueError("ungrounded") from None
-                messages.append(dict(role="user",content="Perbaiki. Pastikan source adalah id yang sah dan frasa evidence disalin persis ke pertanyaan serta ada di text. Jangan ulangi pertanyaan."))
+                detail = str(error) if type(error) is ValueError else "JSON tidak sesuai"
+                messages.append(dict(role="assistant", content=str(raw)[:900]))
+                messages.append(dict(role="user", content=(
+                    f"Perbaiki: {detail}. Gunakan id sah, evidence persis dari text, "
+                    "dan satu kata kunci evidence dalam pertanyaan singkat.")))

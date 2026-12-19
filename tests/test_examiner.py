@@ -11,7 +11,7 @@ class AdaptiveTests(unittest.TestCase):
         self.exam = Exam(title="Evaluasi", candidates=[self.source], history=[],
                          current=None, manuscript="", probe_allowed=False, more=False)
         self.decision = Decision(action="ask", source=5, evidence="INESCO",
-                                 question="Mengapa memilih INESCO untuk evaluasi?")
+                                 question="Jika penutur berubah, seberapa stabil akurasi INESCO?")
         self.turn = Turn(source=5, question=self.decision.question,
                          answer="Karena datanya berbahasa Indonesia.")
         self.finish = Decision(action="finish",source=0,evidence="",question="")
@@ -51,3 +51,14 @@ class AdaptiveTests(unittest.TestCase):
             self.assertEqual(c.post("/v1/examine",json=payload).status_code,403)
             r=c.post("/v1/examine",json=payload,headers={"origin":"http://localhost:5173"})
             self.assertEqual(r.json()["source"],5)
+
+    def test_critical_without_copying(self):
+        self.source.text = "04 / TUJUAN Pengelolaan dokumen Nomor unik, approval bertahap"
+        self.decision.evidence = "Nomor unik"
+        self.decision.question = "Jika dua petugas mengajukan dokumen bersamaan, apa yang mencegah nomor ganda?"
+        self.assertEqual(validate(self.exam, self.decision), self.decision)
+        for question in ["Apa bukti utama yang mendukung nomor unik pada slide 5?",
+                         "Mengapa Anda memilih nomor unik?",
+                         "Bagaimana Anda menguji akurasi model?"]:
+            with self.assertRaises(ValueError):
+                validate(self.exam, self.decision.model_copy(update=dict(question=question)))

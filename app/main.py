@@ -9,6 +9,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .audio import RATE, WINDOW, HOP, prepare, probabilities
 from .h1 import load
+from .dialogue import register
 
 
 class Chunk(BaseModel):
@@ -30,8 +31,9 @@ def create_app(injected=None):
         api.state.lock = asyncio.Lock()
         yield
 
-    api = FastAPI(title="Oratio SER", version="0.4.0", lifespan=lifespan)
+    api = FastAPI(title="Oratio SER", version="0.8.0", lifespan=lifespan)
     origins = set(os.getenv('ORATIO_ORIGINS', 'http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173').split(','))
+    register(api, origins)
 
     @api.get('/health')
     def health():

@@ -1,4 +1,4 @@
-# Oratio Backend · 0.4.0
+# Oratio Backend · 0.8.0
 
 Layanan inferensi lokal untuk satu laptop. Frontend dan Supabase tetap terpisah. Kontrak WebSocket v1 dapat diuji tanpa model. Server tidak menyimpan berkas audio, identitas akun, atau laporan. Jangan mengekspos port ke internet. Belum ada autentikasi layanan atau TLS.
 
@@ -23,7 +23,7 @@ Gunakan salinan environment eksperimen yang kompatibel jika tersedia. Resolusi v
 ```bash
 source .venv/bin/activate
 python -m pip install -r requirements-h1.txt
-TA="$HOME/Documents/TA"
+TA="$HOME/Documents/TA/data_training"
 export H1_CHECKPOINT="$TA/inesco_HuBERT/H1_42.pt"
 test -s "$H1_CHECKPOINT" || echo "Periksa lokasi checkpoint"
 export PYTORCH_ENABLE_MPS_FALLBACK=1
@@ -53,3 +53,10 @@ Hubungkan ke ws://127.0.0.1:8000/v1/ser. Origin bawaan http://localhost:3000, ht
 5. Server mengecek urutan di dalam koneksi. Frontend bertanggung jawab atas validitas giliran, jeda dan penayangan. Pertahankan v1 untuk perubahan bobot yang kompatibel. Gunakan rute versi baru bila format atau makna kontrak berubah.
 
 Lihat [pemetaan Bab 3](RESEARCH.md) untuk status bukti dan batas klaim.
+
+## Dialog opsional v0.8
+Buka aplikasi Ollama lokal. Aktifkan environment backend, jalankan `sh setup-dialogue.sh` satu kali saat online lalu `python check-dialogue.py`. Pemeriksaan memuat Whisper dan meminta satu pertanyaan contoh ke Ollama. Bila berhasil, jalankan backend seperti biasa dengan checkpoint H1. Skrip setup mengunduh model dan dependensi, tanpa mengirim audio. Gunakan satu worker di loopback. Jangan aktifkan pencatatan isi permintaan.
+
+- POST /v1/transcribe menerima PCM16 little-endian mono 16 kHz mentah 0,5–120 detik. Whisper small CPU int8 memakai cache lokal dan VAD. Audio tidak ditulis ke disk oleh layanan.
+- POST /v1/follow-up menerima judul, kutipan, pertanyaan dan jawaban yang telah ditinjau. Model lokal qwen2.5:3b diminta mengutip 2–10 kata dari jawaban dalam satu pertanyaan. Pemeriksaan ini tidak menjamin kebenaran akademik. Kode 502 berarti kutipan atau format belum sesuai.
+- Browser harus memakai origin yang diizinkan. STT dan LLM berbagi satu slot terpisah dari SER. Kode 429 menandakan layanan masih sibuk. Membatalkan di browser menghentikan penggunaan hasil, komputasi lokal mungkin masih berlangsung. Waktu stt_ms dan llm_ms mengukur proses layanan termasuk pemuatan awal, tanpa waktu jaringan browser, waktu berpikir dan koreksi mahasiswa.

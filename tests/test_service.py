@@ -101,3 +101,14 @@ class Service(unittest.TestCase):
         self.assertEqual(decide(5,'b'),'pending')
         self.assertEqual(decide(6,'b'),'smile')
         self.assertEqual(decide(7,'b'),'cooldown')
+
+class Startup(unittest.TestCase):
+    def test_checkpoint_warmed_before_ready(self):
+        with patch.dict('os.environ', H1_CHECKPOINT='fixture.pt'), patch('app.main.load') as load:
+            load.return_value.return_value = ([.3, .4, .3], 1, 2)
+            with TestClient(create_app()) as client:
+                self.assertTrue(client.get('/health').json()['ready'])
+                load.assert_called_once_with('fixture.pt')
+                predict = load.return_value
+                self.assertEqual(predict.call_count, 1)
+                self.assertEqual(predict.call_args.args[0].shape, (40000,))

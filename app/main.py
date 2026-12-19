@@ -23,15 +23,25 @@ class Chunk(BaseModel):
     speech_ok: bool
 
 
+def warmup(predict):
+    """Initialize kernels before admitting student audio. Never log this synthetic window."""
+    import numpy as np
+    tone = np.sin(np.arange(WINDOW) * (2 * np.pi * 220 / RATE))
+    values, _, _ = predict((tone * np.sqrt(2)).astype(np.float32))
+    probabilities(values)
+
+
 def create_app(injected=None):
     @asynccontextmanager
     async def lifespan(api):
         path = os.getenv('H1_CHECKPOINT')
         api.state.predict = injected or (await run_in_threadpool(load,path) if path else None)
+        if path and injected is None:
+            await run_in_threadpool(warmup, api.state.predict)
         api.state.lock = asyncio.Lock()
         yield
 
-    api = FastAPI(title="Oratio SER", version="0.8.4", lifespan=lifespan)
+    api = FastAPI(title="Oratio SER", version="0.9.0", lifespan=lifespan)
     origins = set(os.getenv('ORATIO_ORIGINS', 'http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173').split(','))
     register(api, origins)
 

@@ -63,3 +63,10 @@ Buka aplikasi Ollama lokal. Aktifkan environment backend, jalankan `sh setup-dia
 
 ## Ujian adaptif v0.8.3
 POST /v1/examine menerima kutipan slide kandidat, konteks naskah dan riwayat singkat dari frontend v0.8.3 dengan origin yang sama seperti /v1/transcribe. Tidak ada sesi tersimpan di server. Ollama lokal qwen2.5:3b memilih ask, probe atau finish. Pertanyaan wajib memuat frasa dari sumber yang dipilih. Pemeriksaan sumber dan format tidak menilai kebenaran ilmiah. Jika model gagal validasi, backend mencoba satu kali lagi. Frontend membatasi waktu tunggu 25 detik, sehingga pada perangkat lambat permintaan bisa beralih ke cadangan sebelum backend selesai. Tidak ada paket Python tambahan dari v0.8.
+
+## v0.9.0
+Jalankan `sh run-ser.sh` untuk mode HuBERT. Lokasi bawaan adalah
+`~/Documents/TA/data_training/inesco_HuBERT/H1_42.pt`. Variabel H1_CHECKPOINT
+dapat mengganti lokasi. Cache HuBERT lokal tetap diperlukan. Satu jendela sintetis
+memeriksa inferensi saat startup sebelum /health siap. Tidak dihitung dalam hasil.
+Gunakan `sh run.sh` tanpa H1_CHECKPOINT untuk mode tanpa model.

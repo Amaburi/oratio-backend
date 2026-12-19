@@ -1,4 +1,4 @@
-# Oratio Backend · 0.8.0
+# Oratio Backend · 0.8.3
 
 Layanan inferensi lokal untuk satu laptop. Frontend dan Supabase tetap terpisah. Kontrak WebSocket v1 dapat diuji tanpa model. Server tidak menyimpan berkas audio, identitas akun, atau laporan. Jangan mengekspos port ke internet. Belum ada autentikasi layanan atau TLS.
 
@@ -60,3 +60,6 @@ Buka aplikasi Ollama lokal. Aktifkan environment backend, jalankan `sh setup-dia
 - POST /v1/transcribe menerima PCM16 little-endian mono 16 kHz mentah 0,5–120 detik. Whisper small CPU int8 memakai cache lokal dan VAD. Audio tidak ditulis ke disk oleh layanan.
 - POST /v1/follow-up menerima judul, kutipan, pertanyaan dan jawaban yang telah ditinjau. Model lokal qwen2.5:3b diminta mengutip 2–10 kata dari jawaban dalam satu pertanyaan. Pemeriksaan ini tidak menjamin kebenaran akademik. Kode 502 berarti kutipan atau format belum sesuai.
 - Browser harus memakai origin yang diizinkan. STT dan LLM berbagi satu slot terpisah dari SER. Kode 429 menandakan layanan masih sibuk. Membatalkan di browser menghentikan penggunaan hasil, komputasi lokal mungkin masih berlangsung. Waktu stt_ms dan llm_ms mengukur proses layanan termasuk pemuatan awal, tanpa waktu jaringan browser, waktu berpikir dan koreksi mahasiswa.
+
+## Ujian adaptif v0.8.3
+POST /v1/examine menerima kutipan slide kandidat, konteks naskah dan riwayat singkat dari frontend v0.8.3 dengan origin yang sama seperti /v1/transcribe. Tidak ada sesi tersimpan di server. Ollama lokal qwen2.5:3b memilih ask, probe atau finish. Pertanyaan wajib memuat frasa dari sumber yang dipilih. Pemeriksaan sumber dan format tidak menilai kebenaran ilmiah. Jika model gagal validasi, backend mencoba satu kali lagi. Frontend membatasi waktu tunggu 25 detik, sehingga pada perangkat lambat permintaan bisa beralih ke cadangan sebelum backend selesai. Tidak ada paket Python tambahan dari v0.8.

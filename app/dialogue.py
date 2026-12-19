@@ -10,6 +10,7 @@ from fastapi import HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
+from .examiner import Exam, decide
 
 RATE = 16000
 LIMIT = RATE * 2 * 120
@@ -134,3 +135,22 @@ def register(api, origins):
             except (KeyError, TypeError, ValueError):
                 raise HTTPException(502, "ungrounded") from None
             return dict(**probe.model_dump(), llm_ms=round((perf_counter()-start)*1000))
+
+    @api.post("/v1/examine")
+    async def examine(request: Request):
+        check(request)
+        raw = await body(request, "application/json", 65536)
+        try:
+            exam = Exam.model_validate_json(raw)
+        except ValidationError:
+            raise HTTPException(422, "invalid_exam") from None
+        check(request)
+        async with gate:
+            start = perf_counter()
+            try:
+                decision = await asyncio.wait_for(decide(exam), 45)
+            except (TimeoutError, httpx.HTTPError):
+                raise HTTPException(503, "ollama_unavailable") from None
+            except ValueError:
+                raise HTTPException(502, "ungrounded") from None
+            return dict(**decision.model_dump(), llm_ms=round((perf_counter()-start)*1000))

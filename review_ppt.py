@@ -12,12 +12,13 @@ def summary(rows):
     reviews = [r.get("academic_review") or {} for r in valid]
     fields = ("grounded","critical","answer_on_slide")
     rated = [x for x in reviews if all(type(x.get(k)) is bool for k in fields)]
+    depth = [r["depth"] for r in reviews if type(r.get("depth")) is int and r["depth"] in range(4)]
     paired = [r for r in rows if r["case"]=="live_pair"]
     base = [r for r in rows if r["case"]!="live_pair"]
     snapshots = [v["all_model_bytes"] for r in rows for v in r.get("ollama_snapshots",{}).values()]
     switches = [r["prepare_qwen2.5:3b_ms"] for r in rows if "prepare_qwen2.5:3b_ms" in r]
-    return dict(total=len(base),valid=sum(r["status"]=="valid" for r in base),
-                planned_pairs=sum(not r.get("input_question") and bool(r.get("hybrid_local")) for r in ppt),
+    return dict(depth_reviewed=len(depth),mean_depth=mean(depth) if depth else None,total=len(base),valid=sum(r["status"]=="valid" for r in base),
+                planned_pairs=sum(not r.get("input_question") and bool(r.get("hybrid_local") or r.get("single_suite")) for r in ppt),
                 attempted_pairs=len(paired), successful_pairs=sum(bool(r.get("action_matches")) for r in paired),
                 switch_mean_ms=round(mean(switches)) if switches else None,
                 switch_errors=sum("switch_error" in r for r in rows),

@@ -124,7 +124,7 @@ def replay_questions(rows, slides):
     return fixed
 
 
-async def run(path, report=None, rounds=1, transfer=False, replay=None, auto_only=False, digest=None, hybrid_local=False):
+async def run(path, report=None, rounds=1, transfer=False, replay=None, auto_only=False, digest=None, hybrid_local=False, single_suite=False, controls=True):
     from app import examiner, hybrid
     from uuid import uuid4
     if hybrid_local:
@@ -148,7 +148,7 @@ async def run(path, report=None, rounds=1, transfer=False, replay=None, auto_onl
             print("Hybrid dilewati. Jalankan python prepare_rag.py",type(err).__name__)
     if auto_only:
         modes = ["auto"] if chunks else ["none"]
-    out = Path("oratio-ppt-0911-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
+    out = Path("oratio-ppt-0912-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
     async def test(exam, case="ppt", expected=None):
         if case in ("ppt","live_pair"):
             n = min(24,len(slides))
@@ -157,13 +157,16 @@ async def run(path, report=None, rounds=1, transfer=False, replay=None, auto_onl
         if mode != "none":
             exam.rag_session = sessions[mode]
             exam.passages = shortlist(exam,chunks)
-        row = {"engine":examiner.LOCAL,"digest":digest,"replay":bool(replay),"round":iteration+1, "requested":mode,"case":case, "expected":expected, "version":"0.9.11","attempts":0, "slides":[s.slide for s in exam.candidates]}
+        row = {"engine":examiner.LOCAL,"digest":digest,"replay":bool(replay),"round":iteration+1, "requested":mode,"case":case, "expected":expected, "version":"0.9.12","attempts":0, "slides":[s.slide for s in exam.candidates]}
         if hybrid_local:
             row["engine"] = hybrid.LIVE if exam.history else hybrid.PLAN
             row["digest"] = digests[row["engine"]]
             row["hybrid_local"] = True
             if case=="live_pair":
                 row["replay"] = False
+        if single_suite:
+            row["single_suite"]=True
+            row["replay"]=bool(replay and case=="ppt" and exam.history)
         if exam.history:
             row["input_question"] = exam.history[-1].question
         start = perf_counter()
@@ -185,7 +188,7 @@ async def run(path, report=None, rounds=1, transfer=False, replay=None, auto_onl
         row["used_reserve"] = bool(row.get("reserve_used"))
         row["direct_model_success"] = row["status"]=="valid" and row.get("decision_origin")=="model"
         if result and result.question:
-            row["academic_review"] = dict(grounded=None,critical=None,answer_on_slide=None,
+            row["academic_review"] = dict(depth=None,grounded=None,critical=None,answer_on_slide=None,
                                           reviewer_notes="",origin=row.get("decision_origin"))
         row["elapsed_ms"] = round((perf_counter()-start)*1000)
         rows.append(row)
@@ -205,7 +208,7 @@ async def run(path, report=None, rounds=1, transfer=False, replay=None, auto_onl
                 print("Putaran",iteration+1,mode,flush=True)
                 generated = await test(exam.model_copy(deep=True))
                 reserves[mode] = rows[-1].get("reserves",[])
-                if hybrid_local and generated:
+                if (hybrid_local or single_suite) and generated:
                     src = next(s for s in exam.candidates if s.id==generated.source)
                     await test(Exam(title=exam.title,overview=overview,adaptive=True,current=src,
                         candidates=[s for s in exam.candidates if s!=src],prepared=rows[-1].get("bank",[]),
@@ -214,7 +217,7 @@ async def run(path, report=None, rounds=1, transfer=False, replay=None, auto_onl
                         more=False),"live_pair","probe")
                 if generated:
                     fixed.setdefault(start,generated)
-            first = fixed.get(start)
+            first = fixed.get(start) if not single_suite or replay else None
             if first:
                 current = next(s for s in exam.candidates if s.id==first.source)
                 for mode in order:
@@ -223,7 +226,7 @@ async def run(path, report=None, rounds=1, transfer=False, replay=None, auto_onl
                                     history=[dict(source=current.id,question=first.question,
                                                   answer="Menurut saya sudah pasti begitu.")],
                                     manuscript="",probe_allowed=True,more=False))
-        for mode in order:
+        for mode in (order if controls else []):
             # ERP controls are reported separately.
             for name, answer, expected in [
                 ("vague", None, "probe"), ("specific", None, "ask"),

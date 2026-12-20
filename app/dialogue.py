@@ -11,9 +11,7 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
-import os
-from . import hybrid
-from .examiner import Exam, decide, LOCAL, CLOUD
+from .examiner import Exam, decide, LOCAL
 
 RATE = 16000
 LIMIT = RATE * 2 * 120
@@ -126,7 +124,7 @@ def register(api, origins):
 
     @api.get("/v1/ollama")
     async def diagnose(request: Request, cloud: bool=False):
-        model=CLOUD if cloud else LOCAL
+        model=LOCAL
         if request.headers.get("origin") not in origins:
             raise HTTPException(403, "origin")
         start = perf_counter()
@@ -185,6 +183,8 @@ def register(api, origins):
         raw = await body(request, "application/json", 65536)
         try:
             exam = Exam.model_validate_json(raw)
+            if exam.cloud:
+                raise HTTPException(422,"local_only")
         except ValidationError:
             raise HTTPException(422, "invalid_exam") from None
         check(request)
@@ -193,9 +193,7 @@ def register(api, origins):
             stats = {"attempts": 0}
             try:
                 budget = (5 if exam.adaptive else 17) if exam.history else 45
-                use_hybrid = os.getenv("ORATIO_HYBRID")=="1" and exam.adaptive and not exam.cloud
-                task = hybrid.run(exam,stats,decide) if use_hybrid else decide(exam,stats)
-                decision = await asyncio.wait_for(task, budget)
+                decision = await asyncio.wait_for(decide(exam,stats), budget)
             except (TimeoutError, httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
                 return failure(exc, start, stats)
             return dict(**decision.model_dump(), **stats, llm_ms=round((perf_counter()-start)*1000))

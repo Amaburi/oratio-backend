@@ -117,13 +117,13 @@ class AdaptiveTests(unittest.TestCase):
         self.assertEqual(result["rejections"],["duplicate","duplicate"])
         self.assertEqual(result["attempts"],1)
 
-    def test_short_route_and_cloud_opt_in(self):
+    def test_short_route_local(self):
         other=dict(id=6,slide=4,text="Pengukuran latensi pada perangkat berbeda")
         card=dict(source=6,question="Jika perangkat berubah, seberapa besar dampak pada latensi?")
         data=dict(current=self.source.model_dump(),history=[self.turn.model_dump()],
                   prepared=[card],candidates=[other],manuscript="private manuscript")
-        result,request=self.run_turn(dict(action="ask",source=6,question=""),cloud=True,**data)
-        self.assertEqual(request["model"],"kimi-k2.6:cloud")
+        result,request=self.run_turn(dict(action="ask",source=6,question=""),cloud=False,**data)
+        self.assertEqual(request["model"],"qwen2.5:3b")
         self.assertNotIn("private manuscript",str(request))
         self.assertEqual(result["question"],card["question"])
         result,_=self.run_turn(dict(action="finish",source=0,question=""),**data)
@@ -281,10 +281,13 @@ class AdaptiveTests(unittest.TestCase):
             self.assertEqual(result["repair_reason"],"duplicate")
             self.assertIn("Revisi",post.call_args.kwargs["json"]["messages"][0]["content"])
 
-    def test_no_repeat_for_cloud(self):
-        result,_ = self.run_turn(dict(cards=[]), cloud=True)
-        self.assertEqual(result["attempts"],1)
-        self.assertEqual(result["detail"],"ungrounded")
+    def test_cloud_rejected_before_request(self):
+        with TestClient(create_app()) as c, patch("httpx.AsyncClient.post") as post:
+            r=c.post("/v1/examine",headers={"origin":"http://localhost:5173"},
+                     json=self.exam.model_dump() | {"adaptive":True,"cloud":True})
+            self.assertEqual(r.status_code,422)
+            self.assertEqual(r.json()["detail"],"local_only")
+            post.assert_not_called()
 
     def test_excel_retains_specific_scenario(self):
         from app.examiner import clean_question, check_language

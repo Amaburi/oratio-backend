@@ -11,9 +11,9 @@ class Compare(unittest.IsolatedAsyncioTestCase):
         bodies=[]
         for name in cm.MODELS:
             res=httpx.Response(200,request=httpx.Request("POST","http://localhost"),
-                json={"message":{"content":'{"action":"ask","question":""}'}})
+                json={"message":{"content":'{"action":"probe","question":"Jika proses otomatis gagal, bagaimana Anda mendeteksi nomor dokumen ganda di basis data?"}'}})
             with patch.object(examiner,"LOCAL",name),patch("httpx.AsyncClient.post",return_value=res) as post:
-                row=await benchmark.measure("specific")
+                row=await benchmark.measure("vague")
                 self.assertTrue(row["usable"])
                 payload=post.call_args.kwargs["json"]
                 self.assertEqual(payload.pop("model"),name)

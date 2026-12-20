@@ -83,7 +83,25 @@ def shortlist(exam, chunks):
     return [chunks[i] for i in list(unique)[:16]]
 
 
-async def run(path, report=None, rounds=1):
+def transfer_controls():
+    # Unrelated to the uploaded ERP report. Do not send its excerpts to these cases.
+    for label,answer,expected in [
+        ("detail","Kami memisahkan penutur data latih dan data uji. Kami menguji empat penutur secara bergantian dan mencatat hasil tiap penutur.","ask"),
+        ("vague","Menurut saya pembagian penutur sudah pasti benar.","probe"),
+        ("missing","Kami memisahkan penutur data latih dan data uji tetapi belum melakukan pengujian.","probe"),
+        ("conflict","Penutur data uji tidak dipisahkan dari data latih karena akurasi meningkat.","probe"),
+        ("end","Kami memisahkan penutur data latih dan data uji. Kami menguji empat penutur secara bergantian dan mencatat hasil tiap penutur.","finish"),
+    ]:
+        source=dict(id=1,slide=1,text="Penutur data uji dipisahkan dari data latih.")
+        candidates=[dict(id=2,slide=2,text="Latensi diukur pada beberapa perangkat.")]
+        prepared=[dict(source=2,question="Bagaimana Anda mengukur latensi saat beban perangkat meningkat?")]
+        yield label, Exam(adaptive=True,title="Evaluasi emosi suara",current=source,
+            history=[dict(source=1,question="Bagaimana Anda mencegah kebocoran penutur antara data latih dan data uji?",answer=answer)],
+            manuscript="",probe_allowed=True,more=False,candidates=[] if label=="end" else candidates,
+            prepared=[] if label=="end" else prepared), expected
+
+
+async def run(path, report=None, rounds=1, transfer=False):
     from uuid import uuid4
     slides = extract(path)
     title = path.stem.replace("_"," ")[:150]
@@ -100,13 +118,13 @@ async def run(path, report=None, rounds=1):
             modes.extend(["hybrid","auto"])
         except (ImportError,OSError,RuntimeError,ValueError) as err:
             print("Hybrid dilewati. Jalankan python prepare_rag.py",type(err).__name__)
-    out = Path("oratio-ppt-094-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
+    out = Path("oratio-ppt-095-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
     async def test(exam, case="ppt", expected=None):
         exam.rag_session = sessions[mode]
-        if chunks:
+        if chunks and not case.startswith("transfer_"):
             exam.passages = shortlist(exam,chunks)
             exam.retrieval = mode
-        row = {"round":iteration+1, "requested":mode,"case":case, "expected":expected, "version":"0.9.4","attempts":0, "slides":[s.slide for s in exam.candidates]}
+        row = {"round":iteration+1, "requested":mode,"case":case, "expected":expected, "version":"0.9.5","attempts":0, "slides":[s.slide for s in exam.candidates]}
         if exam.history:
             row["input_question"] = exam.history[-1].question
         start = perf_counter()
@@ -122,6 +140,8 @@ async def run(path, report=None, rounds=1):
             row.update(status="rejected")
         except httpx.HTTPError:
             row.update(status="transport")
+        if expected:
+            row.setdefault("action_matches",False)
         row["elapsed_ms"] = round((perf_counter()-start)*1000)
         rows.append(row)
         print(row["status"],row.get("question",row.get("rejections")),flush=True)
@@ -161,6 +181,10 @@ async def run(path, report=None, rounds=1):
                     control.history[-1].answer = answer
                 print("Kontrol ERP",name,flush=True)
                 await test(control, "control_"+name, expected)
+        if transfer:
+            mode = "none"
+            for label, exam, expected in transfer_controls():
+                await test(exam, "transfer_"+label, expected)
     print(out)
 
 
@@ -171,4 +195,4 @@ if __name__ == "__main__":
     parser.add_argument("report",type=Path,nargs="?")
     parser.add_argument("--rounds",type=int,choices=range(1,11),default=2)
     args = parser.parse_args()
-    asyncio.run(run(args.slides,args.report,args.rounds))
+    asyncio.run(run(args.slides,args.report,args.rounds,transfer=True))

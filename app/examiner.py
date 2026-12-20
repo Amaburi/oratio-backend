@@ -363,6 +363,8 @@ def check_focus(exam, question):
 def check_language(q):
     if re.search(r"\.(?:\s*\.){2}|…|_{3,}|\[.*?\]|\{.*?\}|\bjika\s*,", q):
         raise ValueError("placeholder")
+    if re.search(r"^apakah .{1,135}\b(apa saja|bagaimana|mengapa)\b|mengelola pengelolaan", q):
+        raise ValueError("malformed_question")
     if re.search(r"memeriksa dan memverifikasi|memverifikasi hal (ini|tersebut)|"
                  r"(menguji|pengujian).{0,165}melakukan pengujian tersebut", q):
         raise ValueError("empty_verification")
@@ -428,6 +430,7 @@ def rejection(stats, exc):
 
 async def generate(exam, stats, system, data, schema, budget):
     model = CLOUD if exam.cloud else LOCAL
+    stats["decision_origin"] = "model"
     stats.update(model=model, attempts=stats.get("attempts", 0) + 1)
     content = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     stats["input_chars"] = stats.get("input_chars", 0) + len(content) + len(system)
@@ -476,6 +479,49 @@ def assess(exam, report=()):
     if re.search(r"\b(selalu|semua|tidak pernah)\b.{1,180}\b(tetapi|namun|kecuali)\b",answer):
         return "possible_conflict"
     return "vague" if needs_detail(answer) else "unverified"
+
+
+def dialogue_policy(exam, state, report, stats):
+    """Decide when an answer warrants more scrutiny. Signals do not grade correctness."""
+    turn = exam.history[-1]
+    answer = norm(turn.answer)
+    previous = [t for t in exam.history[:-1] if t.source == turn.source]
+    topic = concepts(turn.question) | concepts(exam.current.text)
+    words = concepts(answer)
+    overlap = topic & words
+    support = set().union(*(concepts(p["text"]) for p in report)) & words
+    mechanism = bool(re.search(
+        r"\b(menggunakan|memakai|melalui|dengan cara|mengunci|menerapkan|membagi|"
+        r"memisahkan|membandingkan|membatasi|menolak|menyaring|menghitung|mengelompokkan|"
+        r"karena|berdasarkan|mengukur|melakukan|dibagi|dipisahkan)\b", answer))
+    evidence = bool(re.search(
+        r"\b(menguji|diuji|pengujian|hasilnya|tercatat|terbukti|terukur|dibandingkan|"
+        r"dicatat|mencatat|terdeteksi|menunjukkan|berkurang|meningkat|turun|ditemukan)\b|"
+        r"\d+(?:[.,]\d+)?\s*(?:%|ms|detik|hz|sampel|kasus|kali|orang)", answer))
+    consequence = bool(re.search(r"\b(jika|apabila|sehingga|akibatnya|namun|meskipun|ketika)\b", answer))
+    missing = bool(re.search(r"\b(belum (?:pernah )?(?:diuji|menguji|tahu|ada bukti)|"
+                            r"tidak (?:tahu|yakin|ingat|pernah diuji|diuji)|belum melakukan pengujian)\b",answer))
+    aligned = len(overlap) >= 2 or (len(overlap) == 1 and len(support) >= 2)
+    novel = len(words - concepts(turn.question)) >= 3
+    stats.update(topic_hits=len(overlap), report_hits=len(support), mechanism=mechanism,
+                 evidence_signal=evidence, covered_sources=len({t.source for t in exam.history}))
+    if not answer:
+        return "advance", "silence"
+    if not exam.probe_allowed and not previous:
+        return "review", "probe_disabled"
+    if not exam.probe_allowed or len(previous) >= 2:
+        return "advance", "depth_limit"
+    if state in {"conflict","possible_conflict"}:
+        return "probe", "conflict"
+    if state == "vague" or missing:
+        return ("advance","already_clarified") if previous else ("probe","missing_evidence")
+    if aligned and novel and mechanism and evidence and not missing:
+        return "advance", "supported_detail"
+    if previous and aligned and novel and (mechanism or evidence or consequence):
+        return "advance", "clarified"
+    if not previous and len(words) >= 5 and not overlap:
+        return "probe", "off_topic"
+    return "review", "partial"
 
 
 async def retrieve_context(exam, stats):
@@ -565,6 +611,7 @@ async def run_once(exam, stats, evidence, repair=False):
                     rejection(stats, exc)
             if not accepted:
                 raise ValueError("empty_plan")
+            accepted.sort(key=lambda d: norm(d.question).startswith("apakah "))
             stats["bank_size"] = len(accepted)
             stats["bank"] = [dict(source=d.source, question=d.question) for d in accepted[1:]]
             return accepted[0]
@@ -580,14 +627,16 @@ async def run_once(exam, stats, evidence, repair=False):
         focus = focus_turn(exam)
         if evidence.get(turn.source):
             focus["report"] = evidence[turn.source]
-        clarify = ("probe" in actions and state != "unverified"
-                   and sum(h.source == turn.source for h in exam.history) == 1)
-        if clarify:
+        policy, reason = dialogue_policy(exam, state, evidence.get(turn.source,()), stats)
+        stats.update(policy=policy, policy_reason=reason)
+        if policy == "advance":
+            actions = []
+        if policy == "probe":
             # Keep a vague claim on its current source. Ignore unrelated bank cards.
             stats["stage"] = "route"
-            data = focus | {"signal":state}
+            data = focus | {"signal":state, "reason":reason}
             prompt = RULES + """
-Jika signal conflict atau possible_conflict, minta klarifikasi dua pernyataan yang bertentangan tanpa menghakimi. Jika vague, gali mekanismenya. Pilih probe. Pertahankan satu istilah dari anchors.
+Jika reason off_topic, kembalikan fokus ke materi. Jika signal conflict atau possible_conflict, minta klarifikasi dua pernyataan yang bertentangan tanpa menghakimi. Jika vague, gali mekanismenya. Pilih probe. Pertahankan satu istilah dari anchors.
 Identifikasi bagian pertanyaan yang belum dijawab. Tanyakan satu bukti yang dapat diamati
 atau satu langkah yang dapat diperagakan. Jangan berpindah mekanisme atau menanyakan
 apakah sesuatu penting. Jangan mengulang jawaban atau pertanyaan lama."""
@@ -609,7 +658,13 @@ apakah sesuatu penting. Jangan mengulang jawaban atau pertanyaan lama."""
                         rejection(stats, exc)
                 if ready:
                     break
-        if not exam.more or exam.overview.strip():
+        if policy == "advance" and ready:
+            stats["decision_origin"] = "prepared"
+            return ready
+        if policy == "advance" and not sources and not exam.more:
+            stats["decision_origin"] = "policy"
+            return validate(exam, Decision(action="finish",source=0,question="",evidence=""))
+        if policy != "advance" and (not exam.more or exam.overview.strip()) and not (reason == "partial" and sources):
             actions.append("finish")
         if not actions:
             raise ValueError("no_action")
@@ -631,6 +686,7 @@ apakah sesuatu penting. Jangan mengulang jawaban atau pertanyaan lama."""
         if action == "finish":
             return validate(exam, Decision(action="finish", source=0, evidence="", question=""))
         if action == "ask" and ready:
+            stats["decision_origin"] = "model_bank"
             return ready
         source = exam.current if action == "probe" else target
         card = Card(source=source.id, question=clean_question(result.get("question")))

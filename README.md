@@ -174,3 +174,9 @@ Benchmark memakai seleksi awal BM25 pada PDF teks hingga 300 halaman. Web memaka
 Mode lokal auto menggunakan hybrid untuk pembukaan dan BM25 untuk pendalaman. Vektor dokumen dipisah berdasarkan ID sesi, maksimum 512 entri per proses, kedaluwarsa setelah 15 menit dan dibersihkan saat akses berikutnya. Teks tidak masuk cache. Sinyal konflik membandingkan negasi dan sebagian nilai numerik pada topik yang beririsan. Sinyal ini hanya memicu klarifikasi.
 
 Jalankan `python benchmark_ppt.py slide.pptx laporan.pdf --rounds 2`. Dengan E5 tersedia, mode none, bm25, hybrid dan auto dijalankan dalam urutan bergilir. Pendalaman memakai pertanyaan pertama yang lolos per kelompok untuk seluruh mode, termasuk mode yang gagal membuat pembuka. Jika semua pembuka gagal, kelompok tersebut tidak diuji untuk pendalaman pada putaran itu. Periksa requested, retrieval, round, input_question dan status sebelum membandingkan. Kontrol ERP memakai jawaban sintetis. Kualitas pertanyaan tetap memerlukan penilaian manusia.
+
+### Oratio 0.9.5
+
+Kebijakan dialog menggabungkan kecocokan topik dengan tanda mekanisme, bukti, dan konflik. Ini heuristik, bukan penilaian kebenaran. advance memilih kartu tervalidasi tanpa generasi bila tersedia, atau meminta satu pertanyaan baru. Jika topik habis, sesi dapat ditutup. probe meminta klarifikasi, review membiarkan model menilai jawaban parsial. Riwayat backend terbatas pada lima giliran terakhir.
+
+Jalankan benchmark PPT seperti versi sebelumnya. Pisahkan ppt, control_* (ERP) dan transfer_* (contoh SER sintetis tanpa laporan). Periksa policy_reason, decision_origin, attempts serta action_matches. Origin prepared dan policy tidak mengukur kemampuan generasi Qwen. Kecocokan tindakan tidak menjamin kualitas pertanyaan. Bandingkan juga terhadap strategi yang selalu memilih probe.

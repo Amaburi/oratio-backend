@@ -124,9 +124,13 @@ def replay_questions(rows, slides):
     return fixed
 
 
-async def run(path, report=None, rounds=1, transfer=False, replay=None, auto_only=False, digest=None):
-    from app import examiner
+async def run(path, report=None, rounds=1, transfer=False, replay=None, auto_only=False, digest=None, hybrid_local=False):
+    from app import examiner, hybrid
     from uuid import uuid4
+    if hybrid_local:
+        async with httpx.AsyncClient(timeout=5,trust_env=False) as client:
+            digests = await hybrid.inventory(client)
+        auto_only = True
     slides = extract(path)
     title = path.stem.replace("_"," ")[:150]
     width = max(12,min(120,1750//len(slides)-5))
@@ -144,22 +148,29 @@ async def run(path, report=None, rounds=1, transfer=False, replay=None, auto_onl
             print("Hybrid dilewati. Jalankan python prepare_rag.py",type(err).__name__)
     if auto_only:
         modes = ["auto"] if chunks else ["none"]
-    out = Path("oratio-ppt-0910-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
+    out = Path("oratio-ppt-0911-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
     async def test(exam, case="ppt", expected=None):
-        if case == "ppt":
+        if case in ("ppt","live_pair"):
             n = min(24,len(slides))
             exam.context_slides = [examiner.Source(**slides[round(i*(len(slides)-1)/max(1,n-1))]) for i in range(n)]
         exam.retrieval = mode
         if mode != "none":
             exam.rag_session = sessions[mode]
             exam.passages = shortlist(exam,chunks)
-        row = {"engine":examiner.LOCAL,"digest":digest,"replay":bool(replay),"round":iteration+1, "requested":mode,"case":case, "expected":expected, "version":"0.9.10","attempts":0, "slides":[s.slide for s in exam.candidates]}
+        row = {"engine":examiner.LOCAL,"digest":digest,"replay":bool(replay),"round":iteration+1, "requested":mode,"case":case, "expected":expected, "version":"0.9.11","attempts":0, "slides":[s.slide for s in exam.candidates]}
+        if hybrid_local:
+            row["engine"] = hybrid.LIVE if exam.history else hybrid.PLAN
+            row["digest"] = digests[row["engine"]]
+            row["hybrid_local"] = True
+            if case=="live_pair":
+                row["replay"] = False
         if exam.history:
             row["input_question"] = exam.history[-1].question
         start = perf_counter()
         result = None
         try:
-            result = await asyncio.wait_for(decide(exam,row), 45 if not exam.history else 5)
+            task = hybrid.run(exam,row,decide) if hybrid_local else decide(exam,row)
+            result = await asyncio.wait_for(task, 45 if not exam.history else 5)
             if expected:
                 row["action_matches"] = result.action == expected
             row.update(status="valid", action=result.action, question=result.question, source=result.source)
@@ -194,6 +205,13 @@ async def run(path, report=None, rounds=1, transfer=False, replay=None, auto_onl
                 print("Putaran",iteration+1,mode,flush=True)
                 generated = await test(exam.model_copy(deep=True))
                 reserves[mode] = rows[-1].get("reserves",[])
+                if hybrid_local and generated:
+                    src = next(s for s in exam.candidates if s.id==generated.source)
+                    await test(Exam(title=exam.title,overview=overview,adaptive=True,current=src,
+                        candidates=[s for s in exam.candidates if s!=src],prepared=rows[-1].get("bank",[]),
+                        reserves=reserves[mode],history=[dict(source=src.id,question=generated.question,
+                        answer="Menurut saya sudah pasti begitu.")],manuscript="",probe_allowed=True,
+                        more=False),"live_pair","probe")
                 if generated:
                     fixed.setdefault(start,generated)
             first = fixed.get(start)
@@ -233,9 +251,12 @@ if __name__ == "__main__":
     parser.add_argument("--rounds",type=int,choices=range(1,11),default=2)
     parser.add_argument("--replay",type=Path)
     parser.add_argument("--compare-local", action="store_true")
+    parser.add_argument("--hybrid-local",action="store_true")
     args = parser.parse_args()
+    if args.hybrid_local and (args.compare_local or not args.replay):
+        parser.error("--hybrid-local memerlukan --replay dan dijalankan tanpa --compare-local")
     if not args.compare_local:
-        asyncio.run(run(args.slides,args.report,args.rounds,transfer=True,replay=args.replay))
+        asyncio.run(run(args.slides,args.report,args.rounds,transfer=True,replay=args.replay,hybrid_local=args.hybrid_local))
     else:
         if not args.replay:
             parser.error("--compare-local memerlukan --replay JSON benchmark sebelumnya")

@@ -1,7 +1,7 @@
 """Select the next defensible question from locally retrieved slide evidence."""
 import asyncio
 from .rag import rank
-from . import academic
+from . import academic, hybrid
 import json
 from time import monotonic
 import re
@@ -251,7 +251,7 @@ Gunakan goal.test untuk menguji goal.gap. Gap adalah hipotesis, bukan fakta.
 Sebut objek claim (anchor bila ada). Kaitkan support hanya bila relevan.
 Mulai dengan Bagaimana, Bukti apa, Mengapa, Risiko apa, atau Jika.
 Minta bukti atau pembanding konkret. Hindari pertanyaan ya/tidak dan hafalan.
-Contoh bentuk: Jika dua hasil berbeda, bagaimana Anda mengisolasi penyebabnya?"""
+Gunakan istilah khusus dari bukti."""
 ROUTE = RULES + """
 Pilih action yang diizinkan dan isi question sesuai tindakan.
 Bandingkan jawaban dengan bukti dalam focus.report jika relevan. Gali satu informasi yang belum didukung bukti. Jangan anggap ketiadaan bukti sebagai kesalahan.
@@ -463,6 +463,8 @@ def check_language(q):
 
     if re.search(r"\b(\w{7,})\b.{1,40}\b(?:secara|bersifat|bersifat lebih) \1\b", q):
         raise ValueError("circular")
+    if re.search(r"menyisipkan kedua angka|jika dua hasil berbeda, bagaimana anda mengisolasi penyebabnya",q):
+        raise ValueError("instruction_echo")
     if re.search(r"\bototis\b|dua operasi bersamaan atau pembatalan|"
                  r"berdasarkan bukti\?$|atribut apa yang dapat mematahkan klaim", q):
         raise ValueError("instruction_echo")
@@ -526,7 +528,7 @@ def rejection(stats, exc):
 
 
 async def generate(exam, stats, system, data, schema, budget):
-    model = CLOUD if exam.cloud else LOCAL
+    model = CLOUD if exam.cloud else (hybrid.active.get() or LOCAL)
     stats["decision_origin"] = "model"
     stats.update(model=model, attempts=stats.get("attempts", 0) + 1)
     content = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
@@ -726,7 +728,7 @@ async def run_once(exam, stats, evidence, repair=False):
                     pair = academic.coverage_pair(src,academic.frame(exam,src))
                     if pair and t["goal"]["kind"]=="coverage":
                         t["facts"] = pair
-                        t["goal"]["test"] = "Mulai dengan Risiko apa. Maksimal 12 kata tentang pengujian yang terlewat. Sistem menyisipkan kedua angka."
+                        t["goal"]["test"] = "Mulai dengan Risiko apa. Maksimal 12 kata tentang pengujian yang terlewat."
             if repair:
                 best = max(range(len(topics)),key=lambda i: (
                     topics[i]["goal"]["kind"] == "coverage",

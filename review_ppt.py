@@ -12,7 +12,16 @@ def summary(rows):
     reviews = [r.get("academic_review") or {} for r in valid]
     fields = ("grounded","critical","answer_on_slide")
     rated = [x for x in reviews if all(type(x.get(k)) is bool for k in fields)]
-    return dict(total=len(rows),valid=sum(r["status"]=="valid" for r in rows),
+    paired = [r for r in rows if r["case"]=="live_pair"]
+    base = [r for r in rows if r["case"]!="live_pair"]
+    snapshots = [v["all_model_bytes"] for r in rows for v in r.get("ollama_snapshots",{}).values()]
+    switches = [r["prepare_qwen2.5:3b_ms"] for r in rows if "prepare_qwen2.5:3b_ms" in r]
+    return dict(total=len(base),valid=sum(r["status"]=="valid" for r in base),
+                planned_pairs=sum(not r.get("input_question") and bool(r.get("hybrid_local")) for r in ppt),
+                attempted_pairs=len(paired), successful_pairs=sum(bool(r.get("action_matches")) for r in paired),
+                switch_mean_ms=round(mean(switches)) if switches else None,
+                switch_errors=sum("switch_error" in r for r in rows),
+                max_observed_ollama_model_bytes=max(snapshots,default=None),
                 ppt_trials=len(ppt),ppt_questions=len(valid),
                 ppt_origins=dict(Counter(r.get("decision_origin","unknown") for r in valid)),
                 ppt_reviewed=len(rated),ppt_critical_grounded_not_lookup=sum(

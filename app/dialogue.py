@@ -11,6 +11,8 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
+import os
+from . import hybrid
 from .examiner import Exam, decide, LOCAL, CLOUD
 
 RATE = 16000
@@ -191,7 +193,9 @@ def register(api, origins):
             stats = {"attempts": 0}
             try:
                 budget = (5 if exam.adaptive else 17) if exam.history else 45
-                decision = await asyncio.wait_for(decide(exam, stats), budget)
+                use_hybrid = os.getenv("ORATIO_HYBRID")=="1" and exam.adaptive and not exam.cloud
+                task = hybrid.run(exam,stats,decide) if use_hybrid else decide(exam,stats)
+                decision = await asyncio.wait_for(task, budget)
             except (TimeoutError, httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
                 return failure(exc, start, stats)
             return dict(**decision.model_dump(), **stats, llm_ms=round((perf_counter()-start)*1000))

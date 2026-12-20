@@ -38,7 +38,8 @@ class Passage(Strict):
 
 class Exam(Strict):
     passages: list[Passage] = Field(default_factory=list,max_length=16)
-    retrieval: Literal["none","bm25","hybrid"] = "hybrid"
+    retrieval: Literal["none","bm25","hybrid","auto"] = "auto"
+    rag_session: str | None = Field(default=None,pattern=r"^[a-zA-Z0-9_-]{16,64}$")
     adaptive: bool = False
     cloud: bool = False
     prepared: list[Card] = Field(default_factory=list,max_length=8)
@@ -119,6 +120,8 @@ def validate(exam, d):
         raise ValueError("question_format")
     if "simulasi sidang" in q and "simulasi sidang" not in norm(source.text):
         raise ValueError("title_leak")
+    if re.search(r"\b(nim|nip|nomor mahasiswa|nomor induk|nomor skl|\d{10,16})\b", q):
+        raise ValueError("identity")
     check_language(q)
     if (re.search(r"setelah disetujui|sesudah disetujui", q) and re.search(r"\bdraf[t]?\b", q)
             and not re.search(r"(setelah|sesudah) disetujui", norm(source.text))):
@@ -213,6 +216,7 @@ Buat satu kalimat tanya pendek per topik sesuai urutan memakai istilah khas dari
 Hindari nama orang, judul, pengulangan, dan pertanyaan ya atau tidak. Isi cards dengan question."""
 ROUTE = RULES + """
 Pilih action yang diizinkan dan isi question sesuai tindakan.
+Bandingkan jawaban dengan bukti dalam focus.report jika relevan. Gali satu informasi yang belum didukung bukti. Jangan anggap ketiadaan bukti sebagai kesalahan.
 Jika jawaban bertentangan dengan materi atau riwayat, minta mahasiswa menjelaskan perbedaannya.
 probe: dalami hanya celah baru dengan menyebut istilah jawaban dan materi saat ini.
 Jika mekanisme dan hasil uji sudah jelas, prioritaskan ask. Jangan tanyakan ulang mekanisme tersebut.
@@ -298,6 +302,8 @@ def fragments(text):
 
 
 def substantive(text):
+    if re.search(r"\b(?:nim|nip|nomor mahasiswa|disusun oleh|dosen pembimbing|\d{10,16})\b",norm(text)):
+        return False
     return not re.match(r"^(?:[\d ./-]+)?(?:terima kasih|thank you|tanya jawab|"
                         r"daftar isi|agenda|referensi|sesi diskusi|questions|q\s*&\s*a)\b", norm(text))
 
@@ -448,17 +454,28 @@ async def generate(exam, stats, system, data, schema, budget):
         return json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw, flags=re.I))
 
 
-def assess(exam):
+def assess(exam, report=()):
+    """Flag evidence conflicts for clarification, not automatic grading."""
     last = exam.history[-1]
-    text = norm(last.answer)
-    material = norm(exam.current.text)
-    # Treat explicit conflicts as prompts for clarification, never as grades.
-    if re.search(r"\bunik\b",material) and "nomor" in text and re.search(
-            r"tidak harus unik|boleh sama|(?:boleh|dapat).{0,50}nomor (?:dokumen )?yang sama",text):
-        return "conflict"
-    if re.search(r"\bselalu\b.{1,180}\btetapi\b",text):
+    answer = norm(last.answer)
+    claims = fragments(exam.current.text)
+    claims += [part for hit in report for part in fragments(hit["text"])]
+    claims += [t.answer for t in exam.history[:-1] if t.source == last.source]
+    for claim in claims:
+        shared = keywords(claim) & keywords(answer)
+        if len(shared) < 2:
+            continue
+        for term in sorted(shared):
+            neg = r"\b(?:tidak|bukan|tanpa|belum)(?: harus| dapat| boleh| menggunakan)? " + re.escape(term) + r"\b"
+            if bool(re.search(neg,norm(claim))) != bool(re.search(neg,answer)):
+                return "conflict"
+        for metric, value, unit in re.findall(r"\b(\w+)\s+(\d+(?:[.,]\d+)?)\s*(persen|ms|detik|hz|menit)\b",norm(claim).replace("%","persen")):
+            other = re.search(r"\b"+re.escape(metric)+r"\s+(\d+(?:[.,]\d+)?)\s*"+unit+r"\b",answer.replace("%","persen"))
+            if other and float(other[1].replace(",",".")) != float(value.replace(",",".")):
+                return "possible_conflict"
+    if re.search(r"\b(selalu|semua|tidak pernah)\b.{1,180}\b(tetapi|namun|kecuali)\b",answer):
         return "possible_conflict"
-    return "vague" if needs_detail(text) else "unverified"
+    return "vague" if needs_detail(answer) else "unverified"
 
 
 async def retrieve_context(exam, stats):
@@ -471,7 +488,10 @@ async def retrieve_context(exam, stats):
     else:
         queries = {s.id:s.text[:400] for s in ranked_sources(exam) if substantive(s.text)}
     start = monotonic()
-    mode, hits = await asyncio.to_thread(rank,queries,exam.passages,exam.retrieval)
+    method = exam.retrieval
+    if method == "auto":
+        method = "bm25" if exam.history else "hybrid"
+    mode, hits = await asyncio.to_thread(rank,queries,exam.passages,method,exam.rag_session)
     stats.update(retrieval=mode,retrieval_ms=round(1000*(monotonic()-start)),
                  evidence_pages={str(k):[p.page for p in v] for k,v in hits.items()})
     return {k:[dict(page=p.page,text=p.text[:280]) for p in v] for k,v in hits.items()}
@@ -555,7 +575,7 @@ async def run_once(exam, stats, evidence, repair=False):
         actions = []
         if exam.probe_allowed and (keywords(turn.answer) or needs_detail(turn.answer)):
             actions.append("probe")
-        state = assess(exam)
+        state = assess(exam, evidence.get(turn.source,()))
         stats["answer_signal"] = state
         focus = focus_turn(exam)
         if evidence.get(turn.source):

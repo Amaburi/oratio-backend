@@ -168,3 +168,9 @@ Di virtualenv backend yang sudah menjalankan HuBERT, jalankan `python -m pip ins
 Jalankan `python benchmark_ppt.py "slide.pptx" "laporan.pdf"` untuk membandingkan none, bm25, hybrid dengan Qwen lokal. Tanpa PDF hanya baseline dijalankan. Tanpa E5 mode hybrid dilewati. Bandingkan requested dengan retrieval sebelum menghitung hasil. evidence_pages adalah halaman yang ditemukan, bukan verifikasi kebenaran. File JSON berisi pertanyaan dan mungkin memuat materi pribadi.
 
 Benchmark memakai seleksi awal BM25 pada PDF teks hingga 300 halaman. Web memakai seleksi awal berbasis kata dari pembaca PDF browser. Pertanyaan pembuka pertama yang valid per kelompok digunakan kembali untuk pendalaman. Pisahkan control_* dari ppt. action_matches mengukur kecocokan tindakan pada skenario buatan. Sinyal konflik penomoran ERP dan jawaban samar memakai heuristik, sehingga hasil kontrol tidak membuktikan kemampuan generalisasi. Periksa relevansi pertanyaan secara manual.
+
+### Oratio 0.9.4
+
+Mode lokal auto menggunakan hybrid untuk pembukaan dan BM25 untuk pendalaman. Vektor dokumen dipisah berdasarkan ID sesi, maksimum 512 entri per proses, kedaluwarsa setelah 15 menit dan dibersihkan saat akses berikutnya. Teks tidak masuk cache. Sinyal konflik membandingkan negasi dan sebagian nilai numerik pada topik yang beririsan. Sinyal ini hanya memicu klarifikasi.
+
+Jalankan `python benchmark_ppt.py slide.pptx laporan.pdf --rounds 2`. Dengan E5 tersedia, mode none, bm25, hybrid dan auto dijalankan dalam urutan bergilir. Pendalaman memakai pertanyaan pertama yang lolos per kelompok untuk seluruh mode, termasuk mode yang gagal membuat pembuka. Jika semua pembuka gagal, kelompok tersebut tidak diuji untuk pendalaman pada putaran itu. Periksa requested, retrieval, round, input_question dan status sebelum membandingkan. Kontrol ERP memakai jawaban sintetis. Kualitas pertanyaan tetap memerlukan penilaian manusia.

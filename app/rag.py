@@ -1,4 +1,7 @@
-"""Local retrieval. Only model weights are cached between user requests."""
+"""Bounded session cache for document vectors. Never store raw passages."""
+from hashlib import sha256
+from time import monotonic
+from collections import OrderedDict
 import math
 import re
 from collections import Counter
@@ -51,14 +54,41 @@ def embed(items):
         return np.concatenate(result)
 
 
-def rank(queries, passages, mode):
+CACHE = OrderedDict()
+CACHE_LOCK = Lock()
+
+
+def vectors(docs, queries, session):
+    items = ["passage: "+t for t in docs]
+    prompts = ["query: "+q for q in queries.values()]
+    if not session:
+        return embed(items+prompts)
+    now = monotonic()
+    keys = [(session, sha256(t.encode()).digest()) for t in items]
+    with CACHE_LOCK:
+        for k in list(CACHE):
+            if CACHE[k][0] <= now:
+                del CACHE[k]
+        found = {k:CACHE[k][1] for k in keys if k in CACHE}
+    missing = {k:t for k,t in zip(keys,items) if k not in found}
+    matrix = embed(list(missing.values())+prompts)
+    with CACHE_LOCK:
+        for k,vec in zip(missing,matrix):
+            found[k] = vec.copy()
+            CACHE[k] = (now+900,found[k])
+        while len(CACHE)>512:
+            CACHE.popitem(last=False)
+    return np.vstack([found[k] for k in keys]+list(matrix[len(missing):]))
+
+
+def rank(queries, passages, mode, session=None):
     docs = [p.text for p in passages]
     if mode == "none" or not docs or not queries:
         return "none", {}
     semantic = None
     if mode == "hybrid":
         try:
-            matrix = embed(["passage: "+t for t in docs]+["query: "+q for q in queries.values()])
+            matrix = vectors(docs,queries,session)
             semantic = matrix[len(docs):] @ matrix[:len(docs)].T
         except (ImportError,OSError,RuntimeError,ValueError):
             mode = "bm25_fallback"

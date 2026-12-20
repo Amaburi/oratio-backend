@@ -69,7 +69,8 @@ def shortlist(exam, chunks):
     return [chunks[i] for i in list(unique)[:16]]
 
 
-async def run(path, report=None):
+async def run(path, report=None, rounds=1):
+    from uuid import uuid4
     slides = extract(path)
     title = path.stem.replace("_"," ")[:150]
     width = max(12,min(120,1750//len(slides)-5))
@@ -82,15 +83,16 @@ async def run(path, report=None):
         modes.append("bm25")
         try:
             embed(["query: pengujian"])
-            modes.append("hybrid")
+            modes.extend(["hybrid","auto"])
         except (ImportError,OSError,RuntimeError,ValueError) as err:
             print("Hybrid dilewati. Jalankan python prepare_rag.py",type(err).__name__)
-    out = Path("oratio-ppt-093-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
+    out = Path("oratio-ppt-094-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
     async def test(exam, case="ppt", expected=None):
+        exam.rag_session = sessions[mode]
         if chunks:
             exam.passages = shortlist(exam,chunks)
             exam.retrieval = mode
-        row = {"requested":mode,"case":case, "expected":expected, "version":"0.9.3","attempts":0, "slides":[s.slide for s in exam.candidates]}
+        row = {"round":iteration+1, "requested":mode,"case":case, "expected":expected, "version":"0.9.4","attempts":0, "slides":[s.slide for s in exam.candidates]}
         if exam.history:
             row["input_question"] = exam.history[-1].question
         start = perf_counter()
@@ -111,38 +113,48 @@ async def run(path, report=None):
         print(row["status"],row.get("question",row.get("rejections")),flush=True)
         out.write_text(json.dumps(rows,ensure_ascii=False,indent=2))
         return result
+    # Every arm receives the same first valid question, even after a failed plan.
+    sessions = {m:uuid4().hex for m in modes}
     fixed = {}
-    for mode in modes:
-        print("Mode", mode, flush=True)
+    for iteration in range(rounds):
+        order = modes[iteration%len(modes):]+modes[:iteration%len(modes)]
         for start in range(0,len(slides),5):
             exam = Exam(title=title,overview=overview,adaptive=True,cloud=False,candidates=slides[start:start+5],
                         current=None,history=[],manuscript="",probe_allowed=False,more=False)
-            generated = await test(exam)
-            if generated:
-                fixed.setdefault(start,generated)
+            for mode in order:
+                print("Putaran",iteration+1,mode,flush=True)
+                generated = await test(exam.model_copy(deep=True))
+                if generated:
+                    fixed.setdefault(start,generated)
             first = fixed.get(start)
             if first:
                 current = next(s for s in exam.candidates if s.id==first.source)
-                await test(Exam(title=exam.title, overview=overview, adaptive=True,cloud=False, current=current,
-                                candidates=[s for s in exam.candidates if s!=current],
-                                history=[dict(source=current.id,question=first.question,
-                                              answer="Menurut saya sudah pasti begitu.")],
-                                manuscript="",probe_allowed=True,more=False))
-        # ERP controls are reported separately.
-        for name, answer, expected in [
-            ("vague", None, "probe"), ("specific", None, "ask"),
-            ("wrong", "Dua pengajuan boleh memakai nomor dokumen yang sama karena nomor tidak harus unik.", "probe"),
-            ("contradictory", "Nomor dokumen selalu unik, tetapi dua pengajuan dapat menyimpan nomor dokumen yang sama.", "probe"),
-        ]:
-            control = fixture(name if answer is None else "vague")
-            if answer:
-                control.history[-1].answer = answer
-            print("Kontrol ERP",name,flush=True)
-            await test(control, "control_"+name, expected)
+                for mode in order:
+                    await test(Exam(title=exam.title, overview=overview, adaptive=True,cloud=False,current=current,
+                                    candidates=[s for s in exam.candidates if s!=current],
+                                    history=[dict(source=current.id,question=first.question,
+                                                  answer="Menurut saya sudah pasti begitu.")],
+                                    manuscript="",probe_allowed=True,more=False))
+        for mode in order:
+            # ERP controls are reported separately.
+            for name, answer, expected in [
+                ("vague", None, "probe"), ("specific", None, "ask"),
+                ("wrong", "Dua pengajuan boleh memakai nomor dokumen yang sama karena nomor tidak harus unik.", "probe"),
+                ("contradictory", "Nomor dokumen selalu unik, tetapi dua pengajuan dapat menyimpan nomor dokumen yang sama.", "probe"),
+            ]:
+                control = fixture(name if answer is None else "vague")
+                if answer:
+                    control.history[-1].answer = answer
+                print("Kontrol ERP",name,flush=True)
+                await test(control, "control_"+name, expected)
     print(out)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (2,3):
-        raise SystemExit("python benchmark_ppt.py FILE.pptx [LAPORAN.pdf]")
-    asyncio.run(run(Path(sys.argv[1]),Path(sys.argv[2]) if len(sys.argv)==3 else None))
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("slides",type=Path)
+    parser.add_argument("report",type=Path,nargs="?")
+    parser.add_argument("--rounds",type=int,choices=range(1,11),default=2)
+    args = parser.parse_args()
+    asyncio.run(run(args.slides,args.report,args.rounds))

@@ -139,3 +139,47 @@ def brief(source, claim, link, report=""):
     if report and words(report) & words(claim):
         result["report"] = report[:180]
     return result
+
+
+def coverage_pair(source, link):
+    """Only join a passed-test count to explicitly scoped statement coverage."""
+    count = re.search(r"(?<![\d.,])(\d+) kasus uji lulus\b",source.text,re.I)
+    metric = re.search(r"\bcoverage\s+(frontend(?:\s*(?:&|dan)\s*shared)?)\s+statement\s+(\d+(?:[.,]\d+)?)\s*%",
+                       link.get("support",""),re.I)
+    if not count or not metric or float(metric[2].replace(",",".")) > 100:
+        return None
+    return f"{count[1]} kasus uji lulus", f"statement coverage {metric[1]} {metric[2]}%"
+
+
+def attach_pair(question, pair):
+    if not pair:
+        return question
+    count, metric = pair
+    if re.search(r"\d",question):
+        if question.lower().startswith(("apakah ","berapa ")):
+            raise ValueError("direct_lookup")
+        normalized = re.sub(r"\b(hanya|sebesar)\s+", "",question.casefold())
+        if not all(x.casefold() in normalized for x in pair):
+            raise ValueError("scope_mismatch")
+        return question
+    if not re.search(r"\b(risiko|cakupan|coverage|teruji|terlewat|pengujian|diuji)\b",question,re.I):
+        raise ValueError("claim_mismatch")
+    if not question.startswith(("Bagaimana ","Apa ","Risiko apa ","Bukti apa ","Indikator apa ")):
+        raise ValueError("question_format")
+    result = f"{count}, tetapi {metric}. {question}"
+    if len(result)>165:
+        raise ValueError("question_format")
+    return result
+
+
+def signature(text):
+    """Only collapse paraphrases with both a shared object and a shared scenario."""
+    q = text.lower()
+    for obj,pattern in (("number",r"nomor|penomoran"),("access",r"akses|otorisasi"),
+                        ("approval",r"persetujuan|approval"),("speaker",r"penutur|pembicara")):
+        if re.search(pattern,q):
+            for event,rx in (("rollback",r"rollback|pembatalan"),("concurrent",r"bersamaan|serentak|simultan"),
+                             ("leak",r"kebocoran|bocor|latih"),("denied",r"ditolak|tanpa izin|tidak berhak")):
+                if re.search(rx,q):
+                    return obj,event
+    return None

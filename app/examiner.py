@@ -187,7 +187,9 @@ def validate(exam, d):
     tokens = terms(q)
     for turn in exam.history:
         old = terms(turn.question)
-        if similar(q, turn.question) or len(tokens & old) >= .75 * len(tokens | old):
+        repeated_scenario = (d.action=="ask" and exam.context_slides and academic.signature(q)
+                             and academic.signature(q)==academic.signature(turn.question))
+        if repeated_scenario or similar(q, turn.question) or len(tokens & old) >= .75 * len(tokens | old):
             if not (exam.adaptive and d.action == "probe" and turn is exam.history[-1] and turn.source == d.source
                     and deepens(turn.question, q)):
                 raise ValueError("duplicate")
@@ -492,6 +494,18 @@ def bind_question(text, sources):
     return Card(source=matches[0].id, question=text)
 
 
+def slot_card(text, source, cohort, focus):
+    text = clean_question(text)
+    shared = keywords(text) & keywords(focus["claim"])
+    others = set().union(*(keywords(s.text) for s in cohort if s.id!=source.id))
+    anchor = focus["goal"].get("anchor","")
+    if not shared:
+        raise ValueError("claim_mismatch")
+    if not (shared - others or (anchor and norm(anchor) in norm(text)) or len(shared)>=2):
+        raise ValueError("ambiguous_evidence")
+    return Card(source=source.id,question=text)
+
+
 def grounded(exam, card, action="ask"):
     source = exam.current if action == "probe" else next(
         (s for s in exam.candidates if s.id == card.source), None)
@@ -697,6 +711,22 @@ async def run_once(exam, stats, evidence, repair=False):
                         claim = source.text[start:start+260]
                 report = evidence[source.id][0]["text"] if evidence.get(source.id) else ""
                 topics.append(academic.brief(source,claim,link,report))
+            fixed = bool(exam.context_slides) and not exam.cloud
+            if fixed:
+                # Prefer one source per objective before spending another slot on it.
+                seen = set()
+                order = []
+                for i,t in enumerate(topics):
+                    kind = t["goal"]["kind"]
+                    if kind not in seen or kind in {"failure","limits"}:
+                        order.append(i)
+                    seen.add(kind)
+                selected,topics = [selected[i] for i in order],[topics[i] for i in order]
+                for src,t in zip(selected,topics):
+                    pair = academic.coverage_pair(src,academic.frame(exam,src))
+                    if pair and t["goal"]["kind"]=="coverage":
+                        t["facts"] = pair
+                        t["goal"]["test"] = "Mulai dengan Risiko apa. Maksimal 12 kata tentang pengujian yang terlewat. Sistem menyisipkan kedua angka."
             if repair:
                 best = max(range(len(topics)),key=lambda i: (
                     topics[i]["goal"]["kind"] == "coverage",
@@ -706,7 +736,9 @@ async def run_once(exam, stats, evidence, repair=False):
                 correction += " Gunakan objek ini persis: " + topics[0]["goal"].get("anchor"," ".join(sorted(keywords(topics[0]["claim"]))[:2]))
             stats["objectives"] = [dict(slide=x.slide,kind=t["goal"]["kind"]) for x,t in zip(selected,topics)]
             data = dict(title=exam.title[:100],context=exam.manuscript[:180],topics=topics)
-            extra = 0 if repair else 1
+            extra = 0 if repair or fixed else 1
+            if fixed:
+                correction += " Tepat satu kartu per topik sesuai urutan. Gunakan frasa anchor persis. Jangan salin contoh. Untuk facts, jangan tulis angka sendiri."
             data["alternatives"] = extra
             result = await generate(exam, stats, PLAN + correction, data,
                                     output_schema(count=len(selected)+extra), 620)
@@ -714,18 +746,28 @@ async def run_once(exam, stats, evidence, repair=False):
             if not isinstance(cards, list):
                 raise ValueError("invalid_plan")
             accepted = []
-            for item in cards[:8]:
+            enriched = set()
+            for i,item in enumerate(cards[:len(selected) if fixed else 8]):
                 try:
                     if not isinstance(item, dict) or not isinstance(item.get("question"), str):
                         raise ValueError("question_format")
-                    card = bind_question(item["question"], selected if not repair else sources[:5])
+                    if fixed:
+                        focus = topics[i]
+                        question = academic.attach_pair(clean_question(item["question"]),focus.get("facts"))
+                        card = slot_card(question,selected[i],sources[:5],focus)
+                        if question != clean_question(item["question"]):
+                            enriched.add(card.source)
+                    else:
+                        card = bind_question(item["question"], selected if not repair else sources[:5])
                     if not any(s.id == card.source for s in selected):
                         raise ValueError("topic_mismatch")
                     d = grounded(exam, card)
                     focus = next(t for s,t in zip(selected,topics) if s.id == card.source)
                     if not keywords(focus["claim"]) & keywords(d.question):
                         raise ValueError("claim_mismatch")
-                    if any(similar(old.question, d.question) for old in accepted):
+                    sig = academic.signature(d.question) if fixed else None
+                    if any(similar(old.question,d.question) or (sig and sig==academic.signature(old.question))
+                           for old in accepted):
                         raise ValueError("duplicate")
                     accepted.append(d)
                 except ValueError as exc:
@@ -750,6 +792,12 @@ async def run_once(exam, stats, evidence, repair=False):
             stats["ranking"] = [dict(source=d.source,**score(d)) for d in accepted]
             stats["bank_size"] = len(accepted)
             stats["bank"] = [dict(source=d.source, question=d.question) for d in accepted[1:]]
+            if fixed:
+                for src,t in zip(selected,topics):
+                    if t.get("facts") and src.id in winners:
+                        stats["fact_bound_source"] = src.id
+                        if src.id in enriched and src.id == accepted[0].source:
+                            stats["decision_origin"] = "model_with_evidence"
             return accepted[0]
 
         turn = exam.history[-1]
@@ -785,6 +833,11 @@ async def run_once(exam, stats, evidence, repair=False):
                                   if focus_words(hit["text"]) & anchors][:1]
                 if repair:
                     data.pop("report",None)
+            if reason=="missing_evidence" and exam.context_slides and data.get("anchors"):
+                data["required_term"] = data["anchors"][0]
+                task += " Sebut required_term persis. Jangan anggap fitur dalam pertanyaan sudah tersedia."
+                if repair:
+                    data.pop("goal",None)
             if reason != "missing_evidence":
                 data.pop("goal",None)
             if repair:

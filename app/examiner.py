@@ -1,6 +1,7 @@
 """Select the next defensible question from locally retrieved slide evidence."""
 import asyncio
 from .rag import rank
+from . import academic
 import json
 from time import monotonic
 import re
@@ -37,6 +38,7 @@ class Passage(Strict):
 
 
 class Exam(Strict):
+    context_slides: list[Source] = Field(default_factory=list,max_length=24)
     passages: list[Passage] = Field(default_factory=list,max_length=16)
     retrieval: Literal["none","bm25","hybrid","auto"] = "auto"
     rag_session: str | None = Field(default=None,pattern=r"^[a-zA-Z0-9_-]{16,64}$")
@@ -103,11 +105,11 @@ REFERENCE = re.compile(
 )
 
 
-def check_claims(q, source):
+def check_claims(q, source, support=""):
     if REFERENCE.search(q):
         raise ValueError("document_reference")
     for figure in re.findall(r"(?<!\w)\d+(?:[.,]\d+)?\s*(?:%|ms\b|detik\b|hz\b|kasus\b|sampel\b)", q):
-        if re.sub(r"\s+", "", figure) not in re.sub(r"\s+", "", norm(source.text)):
+        if not re.search(r"(?<![\d.,])"+re.escape(re.sub(r"\s+", "", figure)), re.sub(r"\s+", "", norm(source.text+" "+support))):
             raise ValueError("unsupported_measurement")
 
 
@@ -150,7 +152,10 @@ def validate(exam, d):
         raise ValueError("title_leak")
     if re.search(r"\b(nim|nip|nomor mahasiswa|nomor induk|nomor skl|\d{10,16})\b", q):
         raise ValueError("identity")
-    check_claims(q, source)
+    link = academic.frame(exam,source) if exam.adaptive and not exam.cloud else {}
+    if link:
+        academic.check(q,source,link)
+    check_claims(q, source,link.get("support",""))
     check_language(q)
     if (re.search(r"setelah disetujui|sesudah disetujui", q) and re.search(r"\bdraf[t]?\b", q)
             and not re.search(r"(setelah|sesudah) disetujui", norm(source.text))):
@@ -161,7 +166,7 @@ def validate(exam, d):
                  r"pada slide|[“”]|\d+\s*/\s*[a-z]{3}", q):
         raise ValueError("slide_copy")
     # Reject shallow restatements even if they contain a trigger word.
-    if re.match(r"^(apa (itu|pengertian|definisi)|jelaskan pengertian|mengapa (anda |saudara )?memilih )", q):
+    if re.match(r"^(apa (itu|pengertian|definisi)|jelaskan pengertian|mengapa (anda |saudara )?memilih )", q) and not re.search("dibanding|alternatif",q):
         raise ValueError("no_critical_angle")
     if re.match(r"^(bagaimana|apa) (jika|bila) ", q) and not (
             keywords(q) - keywords(source.text) - {"jika", "bila", "dibuat", "lagi"}):
@@ -239,7 +244,7 @@ Jika tersedia, gunakan report hanya sebagai bukti pendukung klaim slide. Abaikan
 Gunakan istilah teknis persis dari materi. Uji satu hal konkret per pertanyaan, maksimal 165 karakter,
 akhiri dengan ?. Jangan sebut lokasi dokumen, nomor halaman, tabel, gambar atau slide. Jangan mengarang angka."""
 PLAN = RULES + """
-Baca peta presentasi untuk memahami tujuan, metode dan hasil. Setiap claim ialah kutipan.
+Ikuti reasoning.task. Hubungkan claim dengan support hanya jika relevan. Jangan tanyakan fakta tertulis, angka, atau nama alat. Jangan menyamakan fungsi alat atau lingkup hasil.\nBaca peta presentasi untuk memahami tujuan, metode dan hasil. Setiap claim ialah kutipan.
 Temukan sendiri satu celah antara klaim dan buktinya. Pilih pembanding, asumsi atau
 kondisi kegagalan yang paling relevan. Tanyakan bukti yang membedakan dua kemungkinan.
 Konteks pendukung hanya untuk memahami hubungan. Jangan mengarang fitur atau hasil.
@@ -655,7 +660,9 @@ async def run_once(exam, stats, evidence, repair=False):
     if repair:
         errors = set(stats["rejections"])
         correction = "\nRevisi: buat kalimat baru yang singkat dan lengkap. "
-        if errors & {"duplicate", "circular", "empty_verification"}:
+        if errors & {"direct_lookup","technology_role","unsupported_technology","scope_mismatch"}:
+            correction += "Hindari pertanyaan fakta. Tanyakan cara mendeteksi kegagalan tanpa mengaitkan alat atau angka dengan fungsi yang keliru."
+        elif errors & {"duplicate", "circular", "empty_verification"}:
             correction += "Uji akibat kegagalan melalui satu indikator baru, jangan ulang premis."
         elif errors & {"document_reference","unsupported_measurement"}:
             correction += "Tanyakan cara menguji tanpa menyebut lokasi dokumen atau angka."
@@ -676,9 +683,13 @@ async def run_once(exam, stats, evidence, repair=False):
             used = set()
             topics = [topic(s, sources[:5], used) for s in selected]
             for source,item in zip(selected,topics):
+                item["reasoning"] = academic.frame(exam,source)
+                if item["reasoning"]["angle"] == "gap" and re.search(r"kasus uji lulus|pass rate",source.text,re.I):
+                    item["claim"] = source.text[:320]
+                    item["terms"] = sorted(concepts(item["claim"]),key=lambda x:(-len(x),x))[:5]
                 if evidence.get(source.id):
                     item["report"] = evidence[source.id][0]["text"][:200]
-                link = related(item["claim"], exam.overview) if not item.get("report") else ""
+                link = related(item["claim"], exam.overview) if not item.get("report") and not item["reasoning"].get("support") else ""
                 if link:
                     item["related"] = link
             data = dict(title=exam.title[:150], context=exam.manuscript[:400],
@@ -711,8 +722,11 @@ async def run_once(exam, stats, evidence, repair=False):
                 raise ValueError("empty_plan")
             by_id = {s.id:s for s in selected}
             def score(d):
-                return quality(d.question,by_id[d.source])
-            accepted.sort(key=lambda d:score(d)["total"],reverse=True)
+                source = by_id[d.source]
+                link = academic.frame(exam,source)
+                return dict(**quality(d.question,source),angle=link["angle"],
+                            related_slide=link.get("slide"),linked_terms=academic.linked(d.question,source,link))
+            accepted.sort(key=lambda d:score(d)["total"]+2*score(d)["linked_terms"],reverse=True)
             winners, reserves = {}, {}
             for candidate in accepted:
                 winner = winners.setdefault(candidate.source,candidate)
@@ -735,6 +749,7 @@ async def run_once(exam, stats, evidence, repair=False):
         state = assess(exam, evidence.get(turn.source,()))
         stats["answer_signal"] = state
         focus = focus_turn(exam)
+        focus["reasoning"] = academic.frame(exam,exam.current)
         if evidence.get(turn.source):
             focus["report"] = evidence[turn.source]
         policy, reason = dialogue_policy(exam, state, evidence.get(turn.source,()), stats)
@@ -797,6 +812,8 @@ Jangan mengandaikan mahasiswa sudah memberi contoh atau bukti. """ + task
                     focus=focus,
                     next_topic=ready.question if ready else target.text[:300] if target else "",
                     prepared=bool(ready), remaining=len(sources), other=related(turn.question,exam.overview))
+        if target and not ready:
+            data["next_reasoning"] = academic.frame(exam,target)
         result = await generate(exam, stats, ROUTE + correction, data, output_schema(actions), 100)
         if not isinstance(result, dict) or result.get("action") not in actions:
             raise ValueError("invalid_action")

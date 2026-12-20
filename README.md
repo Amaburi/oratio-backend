@@ -194,3 +194,9 @@ Jalankan `python benchmark_ppt.py slide.pptx laporan.pdf --replay sebelumnya.jso
 Perbandingan lokal memakai Auto untuk PPT dan kontrol ERP jika laporan diberikan. Kontrol transfer SER berjalan tanpa laporan. Hanya qwen2.5:3b, qwen3:4b dan gemma3:4b yang terpasang lokal dipilih. Tiap model diuji bergiliran. Tidak ada instalasi otomatis. Berkas oratio-compare-097-*.json memuat hasil per model, termasuk pertanyaan, jadi simpan privat. Tanpa --compare-local, satu model diuji di seluruh mode yang tersedia.
 
 Pisahkan pertanyaan yang dihasilkan langsung, cadangan dan keputusan aturan. Pertanyaan acuan pendalaman tetap, sedangkan kandidat cadangan dan perencanaan dibangun ulang. Filter menolak referensi lokasi bernomor dalam ucapan dan sebagian angka tanpa dukungan slide. Ini bukan verifikasi fakta menyeluruh.
+
+## Academic reasoning v0.9.8
+
+Local adaptive sessions may send context_slides (up to 24 unique pages sampled across the deck). The primary source must still be a candidate. One supporting excerpt can guide a comparison. Ranking logs angle, related_slide and linked_terms. Lexical overlap and domain rules are heuristics, not semantic verification. Review generated questions against both slides. The role checks cover common PDF generation errors only. The local benchmark skips remote models and does not download models.
+
+Run `python benchmark_ppt.py slides.pptx report.pdf --compare-local --replay prior.json --rounds 2` with a replay from the same slides. Keep the server and frontend at compatible versions by updating the backend first.

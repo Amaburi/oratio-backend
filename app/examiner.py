@@ -289,6 +289,8 @@ async def generate(exam, stats, system, data, schema, budget):
     payload = dict(model=model, stream=False, messages=[
         dict(role="system", content=system), dict(role="user", content=content)])
     if not exam.cloud:
+        if model == "qwen3:4b":
+            payload["think"] = False
         payload.update(format=schema, keep_alive="15m",
                        options=dict(num_ctx=8192, num_predict=budget, temperature=.2))
     async with httpx.AsyncClient(trust_env=False, timeout=40) as client:

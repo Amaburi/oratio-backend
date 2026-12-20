@@ -142,3 +142,15 @@ Memori terbatas pada riwayat yang dikirim frontend (maksimal lima giliran).
 Log paired pada benchmark menunjukkan ukuran bank, jumlah pasangan tepat
 waktu, pendalaman jawaban samar, perubahan tindakan dan pertanyaan identik.
 Perbedaan tindakan sendiri tidak membuktikan kualitas dialog.
+
+### Perbandingan tiga model lokal
+Hentikan server Oratio, tutup aplikasi lain yang memakai Ollama dan biarkan
+Ollama aktif. Jalankan `.venv/bin/python compare_models.py --stress --pull`
+dari repo backend. --pull mengunduh model yang belum tersedia. Tanpa flag itu
+pengujian berhenti jika ada model yang belum terpasang. Pengujian memakai
+qwen2.5:3b, qwen3:4b (think=false), gemma3:4b secara berurutan.
+Tiap model dimuat sebelum pengukuran dan dilepas dari memori sesudahnya.
+Setiap proses memakai contoh ERP dan batas waktu benchmark yang sama.
+Pengaturan aplikasi tidak berubah. Bandingkan valid_in_time, paired dan isi
+pertanyaan pada models di oratio-comparison-*.json. Urutan tetap, cache,
+suhu perangkat dan variasi sampling dapat mempengaruhi hasil.

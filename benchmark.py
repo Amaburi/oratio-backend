@@ -2,6 +2,7 @@
 import argparse
 import asyncio
 from collections import Counter
+from datetime import datetime
 import json
 import math
 import os
@@ -131,6 +132,23 @@ async def background(fn, period, stop, timings):
             pass
 
 
+def compare_turns(rows):
+    # Counts are descriptive. Changing the action does not establish relevance.
+    rounds = {}
+    for row in rows:
+        if row["usable"]:
+            rounds.setdefault(row["round"], {})[row["case"]] = row
+    pairs = [(r["vague"], r["specific"]) for r in rounds.values()
+             if "vague" in r and "specific" in r]
+    return dict(
+        usable_pairs=len(pairs),
+        vague_probes=sum(a["action"] == "probe" for a, b in pairs),
+        action_changes=sum(a["action"] != b["action"] for a, b in pairs),
+        repeated_text=sum(bool(a["question"]) and a["question"] == b["question"] for a, b in pairs),
+        bank_sizes=[r.get("bank_size", 0) for r in rows if r["case"] == "plan"],
+    )
+
+
 async def run(args):
     async with httpx.AsyncClient(trust_env=False, timeout=5) as client:
         try:
@@ -139,7 +157,7 @@ async def run(args):
             model = next(m for m in response.json()["models"] if m["name"] == LOCAL)
         except (httpx.HTTPError, StopIteration, KeyError, ValueError):
             raise SystemExit("Buka Ollama dan pastikan qwen2.5:3b ada di ollama list.")
-    report = dict(model=LOCAL, digest=model.get("digest"), slides=SLIDES, question=QUESTION,
+    report = dict(version="0.9.1.3", model=LOCAL, digest=model.get("digest"), slides=SLIDES, question=QUESTION,
                   answers=ANSWERS, prepared_examples=EXAMPLES, runs={})
     def save():
         tmp = args.out.with_suffix(".partial.json")
@@ -165,6 +183,7 @@ async def run(args):
                     row["round"] = i+1
                     group["rows"].append(row)
                     group["summary"] = summarize(group["rows"])
+                    group["paired"] = compare_turns(group["rows"])
                     save()
                     print(mode, i+1, case, row["status"], row["elapsed_ms"], "ms",
                           "OK" if row["usable"] else "tidak terpakai", row.get("action", ""),
@@ -184,5 +203,7 @@ if __name__ == "__main__":
     parser.add_argument("--rounds", type=int, choices=range(1, 21), default=3)
     parser.add_argument("--stress", action="store_true")
     args = parser.parse_args()
-    args.out = Path("oratio-benchmark-stress.json" if args.stress else "oratio-benchmark.json")
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    mode = "stress" if args.stress else "solo"
+    args.out = Path(f"oratio-benchmark-{mode}-0913-{stamp}.json")
     asyncio.run(run(args))

@@ -104,8 +104,8 @@ untuk beban komputasi, bukan untuk mengukur akurasi transkripsi atau emosi.
 Periode target HuBERT 1,25 detik dan Whisper 6 detik. Ini uji beban, bukan
 replikasi waktu pemakaian aplikasi. Tidak mengunduh model atau memakai cloud.
 
-File oratio-benchmark.json atau oratio-benchmark-stress.json diperbarui setelah
-tiap permintaan. Salin dahulu sebelum mengulang bila ingin menyimpan hasil lama.
+Setiap eksekusi membuat file oratio-benchmark-{solo|stress}-0913-{waktu}.json
+dan memperbaruinya setelah tiap permintaan.
 Bandingkan median waktu, jumlah usable, rejections, load_ms dan tindakan.
 Plan memakai lima potongan slide ERP contoh. Dua tes keputusan terpisah memakai
 bank kontrol yang sama, bukan hasil plan, agar kegagalan plan tidak menutupi
@@ -124,3 +124,21 @@ jawaban terakhir tanpa mengulang hal yang sudah dijelaskan. Catat masing-masing
 sebagai ya atau tidak. Pertanyaan yang lulus validator belum tentu relevan.
 Bandingkan vague dan specific. Jawaban samar seharusnya mengundang pendalaman,
 jawaban spesifik bisa diikuti uji kasus gagal yang baru atau topik berikutnya.
+
+### 0.9.1.3 · Sumber dan percakapan adaptif
+Klien 0.9.1.2 tetap kompatibel. Backend mengurutkan kandidat slide dengan
+kecocokan istilah berbobot frekuensi, mengurangi topik yang sudah dibahas,
+lalu memilih hingga lima sumber berbeda untuk bank awal. Model hanya menulis
+teks pertanyaan bank. Backend mengikatnya ke satu sumber dengan tumpang tindih
+istilah tertinggi. Pertanyaan ambigu, tanpa dukungan, atau berulang ditolak
+per kartu. Pemeriksaan ini heuristik dan masih perlu tinjauan manusia.
+
+Saat menjawab, model diberi pertanyaan, jawaban, cuplikan materi, ringkasan
+riwayat dan satu topik berikut. Pilihan tindakan dibatasi sesuai giliran.
+Pendalaman memakai sumber aktif dan harus menyebut istilah jawaban. Saat
+berpindah, backend memilih pertanyaan tersimpan yang lolos pemeriksaan atau
+memvalidasi teks baru terhadap topik terpilih. Tidak ada perubahan HuBERT.
+Memori terbatas pada riwayat yang dikirim frontend (maksimal lima giliran).
+Log paired pada benchmark menunjukkan ukuran bank, jumlah pasangan tepat
+waktu, pendalaman jawaban samar, perubahan tindakan dan pertanyaan identik.
+Perbedaan tindakan sendiri tidak membuktikan kualitas dialog.

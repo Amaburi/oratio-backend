@@ -51,3 +51,14 @@ class Benchmark(unittest.IsolatedAsyncioTestCase):
             rows = json.loads(file.read_text())["runs"]["solo"]["rows"]
             self.assertEqual(len(rows),3)
             self.assertTrue(all(r["usable"] for r in rows))
+
+    def test_paired_comparison_excludes_deadlines_and_counts_bank(self):
+        rows = [
+            dict(case="plan", bank_size=3, usable=True, round=1),
+            dict(case="vague", action="probe", question="A?", usable=True, round=1),
+            dict(case="specific", action="ask", question="B?", usable=True, round=1),
+            dict(case="vague", action="probe", question="A?", usable=True, round=2),
+            dict(case="specific", action="ask", question="B?", usable=False, round=2),
+        ]
+        self.assertEqual(benchmark.compare_turns(rows), dict(
+            usable_pairs=1, action_changes=1, vague_probes=1, repeated_text=0, bank_sizes=[3]))

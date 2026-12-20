@@ -114,7 +114,7 @@ class AdaptiveTests(unittest.TestCase):
                                      candidates=[self.source.model_dump(),other])
         self.assertEqual(request["model"],"qwen2.5:3b")
         self.assertEqual(result["bank"],[second])
-        self.assertEqual(result["rejections"],["duplicate","source_unknown"])
+        self.assertEqual(result["rejections"],["duplicate","duplicate"])
         self.assertEqual(result["attempts"],1)
 
     def test_short_route_and_cloud_opt_in(self):
@@ -135,3 +135,68 @@ class AdaptiveTests(unittest.TestCase):
         result,_=self.run_turn(dict(cards=[dict(source=5,question="Bagaimana Anda mengukur latensi rahasia?")]))
         self.assertIn("topic_mismatch",result["rejections"])
         self.assertNotIn("rahasia",str(result))
+
+    def test_wrong_or_missing_model_id_cannot_redirect_turn(self):
+        other = dict(id=42, slide=8, text="Pengukuran latensi pada perangkat berbeda")
+        prepared = dict(source=42, question="Jika perangkat berubah, seberapa besar dampak pada latensi?")
+        args = dict(current=self.source.model_dump(), history=[self.turn.model_dump()],
+                    candidates=[other], prepared=[prepared], probe_allowed=True)
+        for source in (None, 0, 5, 999):
+            result, request = self.run_turn(dict(action="ask", source=source, question=""), **args)
+            self.assertNotIn("source", request["format"]["properties"])
+            self.assertEqual(result["source"], 42)
+            self.assertEqual(result["question"], prepared["question"])
+        result, _ = self.run_turn(dict(action="probe", source=42,
+            question="Bagaimana INESCO mewakili penutur Indonesia?"), **args)
+        self.assertEqual(result["source"], 5)
+        self.assertEqual(result["action"], "probe")
+
+    def test_no_source_ids_in_bank_contract(self):
+        result, request = self.run_turn({"cards":[
+            {"question":"Berapa penurunan akurasi INESCO pada penutur baru di luar laboratorium?"},
+            {"question":"Apa itu INESCO?"}]})
+        self.assertEqual(result["source"], 5)
+        self.assertNotIn("source", request["format"]["properties"]["cards"]["items"]["properties"])
+        self.assertIn("no_critical_angle",result["rejections"])
+
+    def test_ambiguous_evidence_and_off_topic_fail_closed(self):
+        second = dict(id=8, slide=3, text="Ekspresi penutur dalam INESCO")
+        result,_ = self.run_turn({"cards":[
+            {"question":"Bagaimana Anda menguji INESCO di luar laboratorium?"},
+            {"question":"Bagaimana Anda mengukur tingkat pengangguran?"}]},
+            candidates=[self.source.model_dump(),second])
+        self.assertEqual(result["detail"],"ungrounded")
+        self.assertEqual(result["rejections"],["ambiguous_evidence","topic_mismatch","empty_plan"])
+
+    def test_invalid_actions_never_change_turn(self):
+        result, request = self.run_turn(dict(action="probe", question="Apa risiko INESCO?"),
+            current=self.source.model_dump(), history=[self.turn.model_dump()], candidates=[])
+        self.assertEqual(request["format"]["properties"]["action"]["enum"], ["finish"])
+        self.assertEqual(result["rejections"],["invalid_action"])
+
+    def test_known_source_with_unrelated_prepared_text_is_rejected(self):
+        other = dict(id=42, slide=8, text="Pengukuran latensi pada perangkat berbeda")
+        result,_ = self.run_turn(dict(action="ask",question="Bagaimana Anda menguji latensi saat beban tinggi?"),
+            current=self.source.model_dump(),history=[self.turn.model_dump()], candidates=[other],
+            prepared=[dict(source=42,question="Bagaimana bias penutur INESCO diuji?")])
+        self.assertEqual(result["source"],42)
+        self.assertEqual(result["rejections"],["topic_mismatch"])
+        self.assertIn("latensi",result["question"])
+
+    def test_history_blocks_reused_question(self):
+        result,_ = self.run_turn(dict(action="probe",question=self.turn.question),
+            current=self.source.model_dump(),history=[self.turn.model_dump()], probe_allowed=True)
+        self.assertEqual(result["rejections"],["duplicate"])
+
+    def test_erp_regressions_and_topic_diversity(self):
+        import benchmark
+        output = {"cards":[{"question": q} for q in [
+            "Jika sistem gagal membuat nomor dokumen unik, apa risikonya?",
+            "Bagaimana jika nomor dokumen tidak dibuat otomatis?",
+            benchmark.QUESTION, *benchmark.EXAMPLES]]}
+        payload = benchmark.fixture("plan").model_dump()
+        result, request = self.run_turn(output, **payload)
+        self.assertEqual(result["bank_size"],5)
+        self.assertEqual(result["rejections"],["generic_risk","restatement"])
+        self.assertEqual(request["format"]["properties"]["cards"]["minItems"],5)
+        self.assertEqual({result["source"], *(c["source"] for c in result["bank"])},set(range(1,6)))

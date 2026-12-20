@@ -96,14 +96,14 @@ class AdaptiveTests(unittest.TestCase):
             self.assertEqual(r.json()["attempts"],2)
             self.assertEqual(r.json()["eval_ms"],14)
 
-    def run_turn(self, output, **changes):
+    def run_turn(self, output, calls=1, **changes):
         import httpx, json
         payload=self.exam.model_dump() | {"adaptive": True} | changes
         response=httpx.Response(200,request=httpx.Request("POST","http://localhost"),
             json={"message":{"content":json.dumps(output)}})
         with TestClient(create_app()) as c, patch("httpx.AsyncClient.post",return_value=response) as post:
             r=c.post("/v1/examine",headers={"origin":"http://localhost:5173"},json=payload)
-            self.assertEqual(post.call_count,1)
+            self.assertEqual(post.call_count,calls)
             return r.json(),post.call_args.kwargs["json"]
 
     def test_partial_plan_and_local_default(self):
@@ -132,7 +132,7 @@ class AdaptiveTests(unittest.TestCase):
         self.assertEqual(result["action"],"probe")
 
     def test_rejection_has_no_text(self):
-        result,_=self.run_turn(dict(cards=[dict(source=5,question="Bagaimana Anda mengukur latensi rahasia?")]))
+        result,_=self.run_turn(dict(cards=[dict(source=5,question="Bagaimana Anda mengukur latensi rahasia?")]),calls=2)
         self.assertIn("topic_mismatch",result["rejections"])
         self.assertNotIn("rahasia",str(result))
 
@@ -164,9 +164,9 @@ class AdaptiveTests(unittest.TestCase):
         result,_ = self.run_turn({"cards":[
             {"question":"Bagaimana Anda menguji INESCO di luar laboratorium?"},
             {"question":"Bagaimana Anda mengukur tingkat pengangguran?"}]},
-            candidates=[self.source.model_dump(),second])
+            candidates=[self.source.model_dump(),second],calls=2)
         self.assertEqual(result["detail"],"ungrounded")
-        self.assertEqual(result["rejections"],["ambiguous_evidence","topic_mismatch","empty_plan"])
+        self.assertEqual(result["rejections"],["ambiguous_evidence","topic_mismatch","empty_plan"]*2)
 
     def test_invalid_actions_never_change_turn(self):
         result, request = self.run_turn(dict(action="probe", question="Apa risiko INESCO?"),
@@ -184,9 +184,9 @@ class AdaptiveTests(unittest.TestCase):
         self.assertIn("latensi",result["question"])
 
     def test_history_blocks_reused_question(self):
-        result,_ = self.run_turn(dict(action="probe",question=self.turn.question),
+        result,_ = self.run_turn(dict(action="probe",question=self.turn.question), calls=2,
             current=self.source.model_dump(),history=[self.turn.model_dump()], probe_allowed=True)
-        self.assertEqual(result["rejections"],["duplicate"])
+        self.assertEqual(result["rejections"],["duplicate"]*2)
 
     def test_erp_regressions_and_topic_diversity(self):
         import benchmark
@@ -248,3 +248,47 @@ class AdaptiveTests(unittest.TestCase):
         self.assertIn("beban", topics[2]["hypothetical"])
         for source, item in zip(slides,topics):
             self.assertIn(item["claim"],source.text)
+
+    def test_ppt_0915_regressions(self):
+        from app.examiner import check_language
+        for text in [
+            "Jika ..., bagaimana Anda memverifikasi bahwa implementasi antarmuka requester dapat memantau progres dan melanjutkan tahap yang tersedia?",
+            "Jika …, bagaimana Anda menguji kontrol akses?",
+            "Jika pengujian otomatis menunjukkan bahwa 551 kasus uji lulus Vitest 3.2.7 dan Supertest, bagaimana Anda memverifikasi bahwa semua kasus uji memang lulus?",
+            "Jika Anda menemukan bahwa beberapa area layout dalam PDF DTF/UAR perlu diuji ulang, bagaimana Anda memeriksa dan memverifikasi hal tersebut?",
+            "Jika Anda menguji fungsi aplikasi untuk mengidentifikasi keterbatasannya berdasarkan bukti, bagaimana cara Anda melakukan pengujian tersebut?",
+        ]:
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                check_language(text.lower())
+        check_language("jika semua kasus uji lulus, aturan bisnis apa yang masih bisa terlewat?")
+
+    def test_second_probe_recovers_without_switching_source(self):
+        import httpx, json
+        import benchmark
+        exam = benchmark.fixture("vague")
+        exam.history[-1].answer = "Menurut saya sudah pasti begitu."
+        responses = [httpx.Response(200,request=httpx.Request("POST","http://localhost"),
+            json={"eval_duration":1000000,"message":{"content":json.dumps(dict(action="probe",question=q))}})
+            for q in [exam.history[-1].question,
+                      "Catatan apa yang membuktikan nomor dokumen tetap unik saat satu transaksi gagal?"]]
+        with TestClient(create_app()) as c, patch("httpx.AsyncClient.post",side_effect=responses) as post:
+            r = c.post("/v1/examine", headers={"origin":"http://localhost:5173"},json=exam.model_dump())
+            result = r.json()
+            self.assertEqual(result["attempts"],2)
+            self.assertEqual(result["eval_ms"],2)
+            self.assertEqual(result["action"],"probe")
+            self.assertEqual(result["source"],exam.current.id)
+            self.assertEqual(result["repair_reason"],"duplicate")
+            self.assertIn("Revisi",post.call_args.kwargs["json"]["messages"][0]["content"])
+
+    def test_no_repeat_for_cloud(self):
+        result,_ = self.run_turn(dict(cards=[]), cloud=True)
+        self.assertEqual(result["attempts"],1)
+        self.assertEqual(result["detail"],"ungrounded")
+
+    def test_excel_retains_specific_scenario(self):
+        from app.examiner import clean_question, check_language
+        q = clean_question("Jika koneksi terputus saat impor Excel, bagaimana Anda memeriksa dan memverifikasi penyebabnya?")
+        self.assertIn("impor Excel", q)
+        self.assertNotIn("memeriksa dan", q)
+        check_language(q.lower())

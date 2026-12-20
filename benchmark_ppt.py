@@ -101,7 +101,31 @@ def transfer_controls():
             prepared=[] if label=="end" else prepared), expected
 
 
-async def run(path, report=None, rounds=1, transfer=False):
+def replay_questions(rows, slides):
+    """Recover the exact source excluded from each earlier follow-up candidate list."""
+    from app.examiner import Card
+    fixed = {}
+    for start in range(0,len(slides),5):
+        ids = {s["slide"] for s in slides[start:start+5]}
+        matches = set()
+        for row in rows:
+            if row.get("case") != "ppt" or row.get("stage") != "route":
+                continue
+            others = set(row["slides"])
+            if others < ids and len(ids - others)==1:
+                source = next(iter(ids-others))
+                if row.get("source",source) != source:
+                    raise ValueError("Sumber pertanyaan acuan tidak konsisten")
+                matches.add((source,row["input_question"]))
+        if len(matches)!=1:
+            raise ValueError(f"Pertanyaan acuan tidak cocok dengan kelompok slide {sorted(ids)}")
+        source,question = matches.pop()
+        fixed[start] = Card(source=source,question=question)
+    return fixed
+
+
+async def run(path, report=None, rounds=1, transfer=False, replay=None, auto_only=False, digest=None):
+    from app import examiner
     from uuid import uuid4
     slides = extract(path)
     title = path.stem.replace("_"," ")[:150]
@@ -118,13 +142,15 @@ async def run(path, report=None, rounds=1, transfer=False):
             modes.extend(["hybrid","auto"])
         except (ImportError,OSError,RuntimeError,ValueError) as err:
             print("Hybrid dilewati. Jalankan python prepare_rag.py",type(err).__name__)
-    out = Path("oratio-ppt-096-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
+    if auto_only:
+        modes = ["auto"] if chunks else ["none"]
+    out = Path("oratio-ppt-097-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
     async def test(exam, case="ppt", expected=None):
         exam.rag_session = sessions[mode]
         if chunks and not case.startswith("transfer_"):
             exam.passages = shortlist(exam,chunks)
             exam.retrieval = mode
-        row = {"round":iteration+1, "requested":mode,"case":case, "expected":expected, "version":"0.9.6","attempts":0, "slides":[s.slide for s in exam.candidates]}
+        row = {"engine":examiner.LOCAL,"digest":digest,"replay":bool(replay),"round":iteration+1, "requested":mode,"case":case, "expected":expected, "version":"0.9.7","attempts":0, "slides":[s.slide for s in exam.candidates]}
         if exam.history:
             row["input_question"] = exam.history[-1].question
         start = perf_counter()
@@ -151,7 +177,7 @@ async def run(path, report=None, rounds=1, transfer=False):
         return result
     # Every arm receives the same first valid question, even after a failed plan.
     sessions = {m:uuid4().hex for m in modes}
-    fixed = {}
+    fixed = replay_questions(json.loads(replay.read_text()),slides) if replay else {}
     for iteration in range(rounds):
         order = modes[iteration%len(modes):]+modes[:iteration%len(modes)]
         for start in range(0,len(slides),5):
@@ -190,6 +216,7 @@ async def run(path, report=None, rounds=1, transfer=False):
             for label, exam, expected in transfer_controls():
                 await test(exam, "transfer_"+label, expected)
     print(out)
+    return rows
 
 
 if __name__ == "__main__":
@@ -198,5 +225,13 @@ if __name__ == "__main__":
     parser.add_argument("slides",type=Path)
     parser.add_argument("report",type=Path,nargs="?")
     parser.add_argument("--rounds",type=int,choices=range(1,11),default=2)
+    parser.add_argument("--replay",type=Path)
+    parser.add_argument("--compare-local", action="store_true")
     args = parser.parse_args()
-    asyncio.run(run(args.slides,args.report,args.rounds,transfer=True))
+    if not args.compare_local:
+        asyncio.run(run(args.slides,args.report,args.rounds,transfer=True,replay=args.replay))
+    else:
+        if not args.replay:
+            parser.error("--compare-local memerlukan --replay JSON benchmark sebelumnya")
+        from compare_local_ppt import compare
+        compare(args,run)

@@ -198,7 +198,7 @@ class AdaptiveTests(unittest.TestCase):
         result, request = self.run_turn(output, **payload)
         self.assertEqual(result["bank_size"],5)
         self.assertEqual(result["rejections"],["generic_risk","restatement"])
-        self.assertEqual(request["format"]["properties"]["cards"]["minItems"],7)
+        self.assertEqual(request["format"]["properties"]["cards"]["minItems"],6)
         self.assertEqual({result["source"], *(c["source"] for c in result["bank"])},set(range(1,6)))
 
     def test_vague_claim_gets_focused_prompt(self):

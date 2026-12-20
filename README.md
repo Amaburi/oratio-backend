@@ -186,3 +186,11 @@ Jalankan benchmark PPT seperti versi sebelumnya. Pisahkan ppt, control_* (ERP) d
 Perencanaan awal meminta hingga dua alternatif tambahan dalam satu panggilan. Kandidat valid diberi skor heuristik relevansi (0–4), kedalaman (0–4), dan kejelasan (0–2). Skor untuk pengurutan internal, bukan nilai mutu manusia. Pertanyaan terbaik tiap sumber masuk bank utama. Alternatif yang memperkenalkan sudut uji baru dapat menjadi cadangan pendalaman lokal setelah pemeriksaan ulang terhadap jawaban dan riwayat. Cadangan ini hanya berlaku saat bukti kurang dan generasi gagal.
 
 Jalankan benchmark PPT seperti sebelumnya. Bandingkan direct_model_success, used_reserve, generation_failure dan status akhir secara terpisah. Cadangan hanya berasal dari mode, kelompok slide dan putaran yang sama. Periksa waktu perencanaan dan relevansi secara manual.
+
+### Oratio 0.9.7
+
+Jalankan `python benchmark_ppt.py slide.pptx laporan.pdf --replay sebelumnya.json --compare-local --rounds 2` dari virtualenv backend. Gunakan log PPT v0.9.6 untuk deck yang sama. Sumber ditentukan dari selisih kelompok slide dan daftar kandidat pendalaman. Periksa sendiri bahwa isi deck belum berubah. Nomor halaman yang cocok tidak menjamin isi identik.
+
+Perbandingan lokal memakai Auto untuk PPT dan kontrol ERP jika laporan diberikan. Kontrol transfer SER berjalan tanpa laporan. Hanya qwen2.5:3b, qwen3:4b dan gemma3:4b yang terpasang lokal dipilih. Tiap model diuji bergiliran. Tidak ada instalasi otomatis. Berkas oratio-compare-097-*.json memuat hasil per model, termasuk pertanyaan, jadi simpan privat. Tanpa --compare-local, satu model diuji di seluruh mode yang tersedia.
+
+Pisahkan pertanyaan yang dihasilkan langsung, cadangan dan keputusan aturan. Pertanyaan acuan pendalaman tetap, sedangkan kandidat cadangan dan perencanaan dibangun ulang. Filter menolak referensi lokasi bernomor dalam ucapan dan sebagian angka tanpa dukungan slide. Ini bukan verifikasi fakta menyeluruh.

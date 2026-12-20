@@ -157,7 +157,7 @@ async def run(args):
             model = next(m for m in response.json()["models"] if m["name"] == LOCAL)
         except (httpx.HTTPError, StopIteration, KeyError, ValueError):
             raise SystemExit("Buka Ollama dan pastikan qwen2.5:3b ada di ollama list.")
-    report = dict(version="0.9.6", model=LOCAL, digest=model.get("digest"), slides=SLIDES, question=QUESTION,
+    report = dict(version="0.9.7", model=LOCAL, digest=model.get("digest"), slides=SLIDES, question=QUESTION,
                   answers=ANSWERS, prepared_examples=EXAMPLES, runs={})
     def save():
         tmp = args.out.with_suffix(".partial.json")
@@ -205,5 +205,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     mode = "stress" if args.stress else "solo"
-    args.out = Path(f"oratio-benchmark-{mode}-096-{stamp}.json")
+    args.out = Path(f"oratio-benchmark-{mode}-097-{stamp}.json")
     asyncio.run(run(args))

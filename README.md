@@ -154,3 +154,9 @@ Setiap proses memakai contoh ERP dan batas waktu benchmark yang sama.
 Pengaturan aplikasi tidak berubah. Bandingkan valid_in_time, paired dan isi
 pertanyaan pada models di oratio-comparison-*.json. Urutan tetap, cache,
 suhu perangkat dan variasi sampling dapat mempengaruhi hasil.
+
+### Dialog adaptif 0.9.1.4
+
+Jalankan `python benchmark.py --stress` untuk membandingkan respons terhadap jawaban samar dan spesifik. Untuk menguji materi sendiri, jalankan `python benchmark_ppt.py "/lokasi/slide.pptx"` dengan Ollama lokal dan qwen2.5:3b. Setiap kelompok hingga lima slide teks menghasilkan satu percobaan pembuka. Bila berhasil, skrip menguji satu jawaban samar sintetis. Gambar tidak dibaca. JSON oratio-ppt-*.json dapat berisi istilah dari materi. Simpan secara privat.
+
+Periksa action=probe dan relevansi isi pertanyaan. Uji backend ini tidak menghitung cadangan antarmuka sebagai keberhasilan model. Pada sesi web, used=rule_probe menandai pendalaman dari aturan setelah kegagalan layanan atau validasi.

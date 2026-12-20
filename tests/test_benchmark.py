@@ -37,6 +37,8 @@ class Benchmark(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(json.loads(request.content)["model"],"qwen2.5:3b")
                 if "cards" in json.loads(request.content)["format"]["properties"]:
                     result = {"cards":[{"source":1,"question":benchmark.QUESTION}]}
+                elif json.loads(request.content)["format"]["properties"]["action"]["enum"] == ["probe"]:
+                    result = {"action":"probe","question":"Jika proses otomatis gagal, bagaimana Anda mendeteksi nomor dokumen ganda di basis data?"}
                 else:
                     result = {"action":"ask","source":2,"question":""}
                 payload = {"message":{"content":json.dumps(result)}}

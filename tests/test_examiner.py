@@ -200,3 +200,22 @@ class AdaptiveTests(unittest.TestCase):
         self.assertEqual(result["rejections"],["generic_risk","restatement"])
         self.assertEqual(request["format"]["properties"]["cards"]["minItems"],5)
         self.assertEqual({result["source"], *(c["source"] for c in result["bank"])},set(range(1,6)))
+
+    def test_vague_claim_gets_focused_prompt(self):
+        import benchmark
+        exam = benchmark.fixture("vague")
+        output = dict(action="probe", question="Jika proses otomatis gagal, bagaimana Anda mendeteksi nomor dokumen ganda di basis data?")
+        result, request = self.run_turn(output, **exam.model_dump())
+        self.assertEqual(result["action"], "probe")
+        self.assertEqual(request["format"]["properties"]["action"]["enum"], ["probe"])
+        self.assertNotIn("next_topic", request["messages"][1]["content"])
+        from app.examiner import needs_detail
+        self.assertFalse(needs_detail("Kami memakai indeks unik"))
+        self.assertFalse(needs_detail(""))
+
+    def test_empty_claim_uses_previous_question_and_slide(self):
+        import benchmark
+        exam = benchmark.fixture("vague")
+        exam.history[-1].answer = "Menurut saya begitu."
+        result,_ = self.run_turn(dict(action="probe", question="Bagaimana Anda mendeteksi nomor dokumen ganda setelah dua permintaan masuk bersamaan?"), **exam.model_dump())
+        self.assertEqual(result["action"], "probe")

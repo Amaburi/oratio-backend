@@ -219,3 +219,32 @@ class AdaptiveTests(unittest.TestCase):
         exam.history[-1].answer = "Menurut saya begitu."
         result,_ = self.run_turn(dict(action="probe", question="Bagaimana Anda mendeteksi nomor dokumen ganda setelah dua permintaan masuk bersamaan?"), **exam.model_dump())
         self.assertEqual(result["action"], "probe")
+
+    def test_kp_language_regressions(self):
+        from app.examiner import check_language
+        for question in [
+            "Pengujian otomatis: ototis berubah di tengah proses?",
+            "Bagaimana cara menguji klaim bahwa ototis berubah di tengah proses pengujian otomatis?",
+            "Impor Excel dan auto-generate PDF: dua operasi bersamaan atau pembatalan?",
+            "Evaluasi PDF DTF/UAR: dua operasi bersamaan atau pembatalan?",
+            "Bagaimana menguji fungsi aplikasi dan mengidentifikasi keterbatasannya berdasarkan bukti?",
+            "Kegagalan parsial dan pemulihan?",
+            "Bagaimana Anda mengukur mengukur latensi?",
+        ]:
+            with self.subTest(question=question), self.assertRaises(ValueError):
+                check_language(question.lower())
+        check_language("bagaimana anda mendeteksi baris ganda setelah impor excel terputus?")
+
+    def test_distinct_slide_risks(self):
+        from app.examiner import Source, topic
+        slides = [Source(id=i, slide=i, text=s) for i,s in enumerate([
+            "Persetujuan dokumen melalui dua tahap.",
+            "Persetujuan dokumen melalui dua tahap. Impor Excel mengisi formulir.",
+            "Latensi diukur pada perangkat pengguna."],1)]
+        used = set()
+        topics = [topic(s,slides,used) for s in slides]
+        self.assertIn("Impor Excel", topics[1]["claim"])
+        self.assertIn("duplikasi", topics[1]["verify"])
+        self.assertIn("beban", topics[2]["hypothetical"])
+        for source, item in zip(slides,topics):
+            self.assertIn(item["claim"],source.text)

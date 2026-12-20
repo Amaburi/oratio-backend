@@ -41,7 +41,7 @@ def create_app(injected=None):
         api.state.lock = asyncio.Lock()
         yield
 
-    api = FastAPI(title="Oratio SER", version="0.9.1.4", lifespan=lifespan)
+    api = FastAPI(title="Oratio SER", version="0.9.1.5", lifespan=lifespan)
     origins = set(os.getenv('ORATIO_ORIGINS', 'http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173').split(','))
     register(api, origins)
 

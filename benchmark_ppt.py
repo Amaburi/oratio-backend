@@ -42,9 +42,9 @@ def extract(path):
 async def run(path):
     slides = extract(path)
     rows = []
-    out = Path("oratio-ppt-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
+    out = Path("oratio-ppt-0915-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
     async def test(exam):
-        row = {"attempts":0, "slides":[s.slide for s in exam.candidates]}
+        row = {"version":"0.9.1.5","attempts":0, "slides":[s.slide for s in exam.candidates]}
         start = perf_counter()
         result = None
         try:

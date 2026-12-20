@@ -77,3 +77,23 @@ class Slides(TestCase):
                 z.writestr("ppt/slides/slide1.xml", "<s><p><t>Peng</t><t>ujian transaksi dan nomor dokumen unik.</t></p>"+footer+"</s>")
                 z.writestr("ppt/slides/slide2.xml", "<s><p><t>Presentasi</t></p><p><t>Terima kasih.</t></p>"+footer+"</s>")
             self.assertEqual(extract(path),[dict(id=1,slide=1,text="Pengujian transaksi dan nomor dokumen unik.")])
+
+    def test_auto_only_switches_to_transfer_without_report(self):
+        import asyncio
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        from benchmark_ppt import run
+        from app.examiner import Passage
+        seen = []
+        async def respond(exam, stats):
+            seen.append((exam.retrieval, bool(exam.rag_session), bool(exam.passages)))
+            return SimpleNamespace(action="probe" if exam.history else "ask",
+                question="Bagaimana Anda menguji nomor dokumen unik?", source=1)
+        with patch("benchmark_ppt.extract",return_value=[
+                dict(id=1,slide=1,text="Nomor dokumen unik untuk pengajuan.")]), patch(
+                "benchmark_ppt.decide",side_effect=respond), patch("builtins.print"), patch(
+                "benchmark_ppt.read_report",return_value=[Passage(page=1,text="Nomor unik")]), patch(
+                "app.rag.embed"), patch.object(Path,"write_text"):
+            rows=asyncio.run(run(Path("ERP.pptx"),Path("report.pdf"),2,transfer=True,auto_only=True))
+        self.assertEqual(seen, ([("auto",True,True)]*6+[("none",False,False)]*5)*2)
+        self.assertEqual(len(rows),22)

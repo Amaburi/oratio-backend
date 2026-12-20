@@ -146,10 +146,10 @@ async def run(path, report=None, rounds=1, transfer=False, replay=None, auto_onl
         modes = ["auto"] if chunks else ["none"]
     out = Path("oratio-ppt-097-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
     async def test(exam, case="ppt", expected=None):
-        exam.rag_session = sessions[mode]
-        if chunks and not case.startswith("transfer_"):
+        exam.retrieval = mode
+        if mode != "none":
+            exam.rag_session = sessions[mode]
             exam.passages = shortlist(exam,chunks)
-            exam.retrieval = mode
         row = {"engine":examiner.LOCAL,"digest":digest,"replay":bool(replay),"round":iteration+1, "requested":mode,"case":case, "expected":expected, "version":"0.9.7","attempts":0, "slides":[s.slide for s in exam.candidates]}
         if exam.history:
             row["input_question"] = exam.history[-1].question

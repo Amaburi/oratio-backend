@@ -10,7 +10,7 @@ from compare_models import MODELS, BASE, inventory
 
 def compare(args, run):
     original = examiner.LOCAL
-    output = Path("oratio-compare-09121-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
+    output = Path("oratio-compare-09122-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
     results = {}
     try:
         with httpx.Client(trust_env=False,timeout=120) as client:

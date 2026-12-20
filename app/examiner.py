@@ -1,7 +1,7 @@
 """Select the next defensible question from locally retrieved slide evidence."""
 import asyncio
 from .rag import rank
-from . import academic, hybrid
+from . import academic, hybrid, probes
 import json
 from time import monotonic
 import re
@@ -190,7 +190,7 @@ def validate(exam, d):
         if d.action=="probe":
             # Ignore a prepended evidence sentence when detecting a repeated ask.
             base = re.split(r"[.!]\s+", norm(turn.question))[-1]
-            if base == q or (len(keywords(base))>=3 and
+            if probes.repeated_core(base,q) or base == q or (len(keywords(base))>=3 and
                              keywords(base)==keywords(q)-{"tersebut"}):
                 raise ValueError("duplicate")
         old = terms(turn.question)
@@ -344,8 +344,8 @@ def reserve_probe(exam, stats):
 
 
 def prepare_probe(exam, opening, text, stats):
-    if not text:
-        return
+    if not text or len(stats["reserves"])>=5:
+        return False
     source = next(s for s in exam.candidates if s.id==opening.source)
     turn = Turn(source=source.id,question=opening.question,answer="Menurut saya sudah pasti begitu.")
     check = exam.model_copy(update=dict(current=source,history=[turn],probe_allowed=True,
@@ -356,8 +356,33 @@ def prepare_probe(exam, opening, text, stats):
             raise ValueError("no_new_angle")
         grounded(check,card,"probe")
         stats["reserves"].append(card.model_dump())
+        return True
     except ValueError as exc:
         stats.setdefault("reserve_rejections",[]).append(str(exc) if type(exc)==ValueError else "format")
+
+
+def merge_generation(stats,refill):
+    if refill.get("inference_interrupted"):
+        stats["refill_interrupted"]=True
+    for key in ("attempts","input_chars","load_ms","prompt_eval_ms","eval_ms","inference_ms","prompt_eval_count","eval_count"):
+        stats[key]=stats.get(key,0)+refill.get(key,0)
+    if stats.get("eval_ms") and stats.get("eval_count"):
+        stats["tokens_per_second"]=round(1000*stats["eval_count"]/stats["eval_ms"],2)
+
+
+def prepare_selected(exam,accepted,followups,stats):
+    """Prioritize the winning source, then cover the rest of the bank."""
+    sources={s.id:s for s in exam.candidates}
+    stats["reserve_origins"]={}
+    for d in accepted:
+        if prepare_probe(exam,d,followups.get(d.source),stats):
+            stats["reserve_origins"][str(d.source)]="model"
+            continue
+        for candidate in probes.options(sources[d.source].text,d.question):
+            if prepare_probe(exam,d,candidate,stats):
+                stats["reserve_origins"][str(d.source)]="rule"
+                break
+    stats["lead_ready"]=any(c["source"]==accepted[0].source for c in stats["reserves"])
 
 
 def similar(a, b):
@@ -474,11 +499,14 @@ def check_focus(exam, question):
     # New mechanisms may be hypothesized, but cannot be borrowed from unrelated slides.
     unrelated = set().union(*(concepts(s.text) for s in exam.candidates))
     introduced = concepts(q) - concepts(turn.question + " " + turn.answer + " " + focus_turn(exam)["material"])
+    unrelated -= concepts(exam.current.text)
     if len(unrelated & introduced) >= 2 and len(unrelated & introduced) >= len(anchor & concepts(q)):
         raise ValueError("foreign_topic")
 
 
 def check_language(q):
+    if probes.malformed(q):
+        raise ValueError("malformed_question")
     if re.search(r"\.(?:\s*\.){2}|…|_{3,}|\[.*?\]|\{.*?\}|\bjika\s*,", q):
         raise ValueError("placeholder")
     if re.search(r"^apakah .{1,100}(sudah benar|sudah tepat|cukup baik|sudah sesuai)\?$",q):
@@ -514,6 +542,7 @@ def check_language(q):
 def clean_question(text):
     if not isinstance(text, str):
         raise ValueError("question_format")
+    text = re.sub(r"^bagaimana dampak\b","Apa dampak",text.strip(),flags=re.I)
     return re.sub(r"\bmemeriksa dan memverifikasi\b", "memverifikasi", text.strip(), flags=re.I)
 
 
@@ -737,6 +766,7 @@ async def run_once(exam, stats, evidence, repair=False):
         if planning:
             if not sources:
                 raise ValueError("no_material")
+            start_plan = monotonic()
             selected = sources[:5]
             substantive_topics = [s for s in selected if not re.search(r"profil tempat kp|daftar isi|agenda presentasi",s.text[:90],re.I)]
             selected = substantive_topics or selected
@@ -794,10 +824,11 @@ async def run_once(exam, stats, evidence, repair=False):
             elif extra:
                 correction += " Tambahkan satu alternatif dengan sudut berbeda."
             data["alternatives"] = extra
-            if fixed:
+            paired = fixed and len(selected)==1
+            if paired:
                 correction += " Untuk tiap question tulis followup singkat. Ulangi istilah objek, lalu minta bukti baru, indikator atau dampak jika gagal. Jangan menebak jawaban."
             result = await generate(exam, stats, PLAN + correction, data,
-                                    output_schema(count=len(selected)+extra,paired=fixed), 620)
+                                    output_schema(count=len(selected)+extra,paired=paired), 380 if fixed else 620)
             cards = result.get("cards") if isinstance(result, dict) else None
             if not isinstance(cards, list):
                 raise ValueError("invalid_plan")
@@ -849,8 +880,7 @@ async def run_once(exam, stats, evidence, repair=False):
             stats["reserves"] = list(reserves.values())
             accepted = list(winners.values())
             if fixed:
-                for d in accepted:
-                    prepare_probe(exam,d,followups.get(d.source),stats)
+                prepare_selected(exam,accepted,followups,stats)
             stats["ranking"] = [dict(source=d.source,**score(d)) for d in accepted]
             stats["bank_size"] = len(accepted)
             stats["bank"] = [dict(source=d.source, question=d.question) for d in accepted[1:]]
@@ -860,7 +890,24 @@ async def run_once(exam, stats, evidence, repair=False):
                         stats["fact_bound_source"] = src.id
                         if src.id in enriched and src.id == accepted[0].source:
                             stats["decision_origin"] = "model_with_evidence"
-            if fixed and not stats["bank"] and len(selected)>1 and not repair and stats.get("eval_ms",0)+stats.get("prompt_eval_ms",0)+stats.get("load_ms",0)<35000:
+            if fixed and not stats["lead_ready"] and not paired and not repair and monotonic()-start_plan < 32:
+                # One targeted request for an uncovered topic. Never discard a validated opening.
+                lead = accepted[0]
+                brief = next(t for x,t in zip(selected,topics) if x.id==lead.source)
+                extra_stats = {}
+                try:
+                    reply = await asyncio.wait_for(generate(exam,extra_stats,
+                        RULES+" Pilih probe. Minta bukti baru atas objek pertanyaan. Hindari pengulangan.",
+                        dict(question=lead.question,claim=brief["claim"][:220],report=brief.get("report","")),
+                        output_schema(["probe"]),85),4)
+                    if reply["action"]=="probe" and prepare_probe(exam,lead,reply["question"],stats):
+                        stats["reserve_origins"][str(lead.source)]="model"
+                        stats["lead_ready"]=True
+                        stats["reserves"].insert(0,stats["reserves"].pop())
+                except (TimeoutError,httpx.HTTPError,ValueError,KeyError,TypeError) as exc:
+                    stats["lead_retry_error"]=type(exc).__name__
+                merge_generation(stats,extra_stats)
+            elif fixed and not stats["bank"] and len(selected)>1 and not repair and monotonic()-start_plan < 32:
                 # One bounded refill during the opening only. Preserve a valid lead on failure.
                 lead = accepted[0]
                 target,brief = next((x,t) for x,t in zip(selected,topics) if x.id!=lead.source)
@@ -874,7 +921,8 @@ async def run_once(exam, stats, evidence, repair=False):
                     sig = academic.signature(lead.question)
                     if similar(lead.question,candidate.question) or (sig and sig==academic.signature(candidate.question)):
                         raise ValueError("duplicate")
-                    prepare_probe(exam,candidate,result["cards"][0].get("followup"),stats)
+                    if prepare_probe(exam,candidate,result["cards"][0].get("followup"),stats):
+                        stats["reserve_origins"][str(candidate.source)]="model"
                     stats["bank"].append(card.model_dump())
                     stats["bank_size"] += 1
                     stats["candidate_count"] += 1
@@ -882,12 +930,10 @@ async def run_once(exam, stats, evidence, repair=False):
                     stats["refill"]="valid"
                 except (TimeoutError,httpx.HTTPError,ValueError,KeyError,TypeError,IndexError) as exc:
                     stats["refill"]=type(exc).__name__
-                if refill.get("inference_interrupted"):
-                    stats["refill_interrupted"]=True
-                for key in ("attempts","input_chars","load_ms","prompt_eval_ms","eval_ms","inference_ms","prompt_eval_count","eval_count"):
-                    stats[key]=stats.get(key,0)+refill.get(key,0)
-                if stats.get("eval_ms") and stats.get("eval_count"):
-                    stats["tokens_per_second"]=round(1000*stats["eval_count"]/stats["eval_ms"],2)
+                merge_generation(stats,refill)
+            if fixed:
+                stats["lead_ready"] = any(c["source"]==accepted[0].source for c in stats["reserves"])
+                stats["lead_origin"] = stats["reserve_origins"].get(str(accepted[0].source))
             return accepted[0]
 
         turn = exam.history[-1]

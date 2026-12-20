@@ -49,7 +49,13 @@ def make_deck(path, texts):
 def report(rows):
     plans=[r for r in rows if r["case"]=="ppt" and not r.get("input_question")]
     questions=[r["question"].strip().lower() for r in plans if r.get("question")]
-    return summary(rows) | dict(plan_trials=len(plans),valid_plans=len(questions),
+    pairs = [r for r in rows if r["case"]=="live_pair"]
+    return summary(rows) | dict(
+        lead_rule=sum(r.get("lead_origin")=="rule" for r in plans),
+        lead_model=sum(r.get("lead_origin")=="model" for r in plans),
+        lead_missing=sum(not r.get("lead_ready") for r in plans),
+        end_to_end_rate=sum(bool(r.get("action_matches")) for r in pairs)/len(plans) if plans else None,
+        plan_trials=len(plans),valid_plans=len(questions),
         plans_with_bank=sum(bool(r.get("bank")) for r in plans),
         unique_openings=len(set(questions)),additional_cards=sum(len(r.get("bank",[])) for r in plans),
         per_round=[dict(round=i,valid=sum(bool(r.get("question")) for r in plans if r["round"]==i),
@@ -64,7 +70,7 @@ async def suite(args):
                     and not x.get("remote_model") and not x.get("remote_host")),None)
     if not model or examiner.LOCAL!="qwen2.5:3b":
         raise SystemExit("Perlu qwen2.5:3b lokal.")
-    out=Path("oratio-consistency-09121-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
+    out=Path("oratio-consistency-09122-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
     data=dict(model=examiner.LOCAL,rubric=RUBRIC,decks={})
     with TemporaryDirectory() as folder:
         cases=[(args.slides,args.report,args.replay,False)] + [(p,None,None,False) for p in args.extra]

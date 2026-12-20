@@ -148,7 +148,7 @@ async def run(path, report=None, rounds=1, transfer=False, replay=None, auto_onl
             print("Hybrid dilewati. Jalankan python prepare_rag.py",type(err).__name__)
     if auto_only:
         modes = ["auto"] if chunks else ["none"]
-    out = Path("oratio-ppt-09121-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
+    out = Path("oratio-ppt-09122-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
     async def test(exam, case="ppt", expected=None):
         if case in ("ppt","live_pair"):
             n = min(24,len(slides))
@@ -157,7 +157,7 @@ async def run(path, report=None, rounds=1, transfer=False, replay=None, auto_onl
         if mode != "none":
             exam.rag_session = sessions[mode]
             exam.passages = shortlist(exam,chunks)
-        row = {"engine":examiner.LOCAL,"digest":digest,"replay":bool(replay),"round":iteration+1, "requested":mode,"case":case, "expected":expected, "version":"0.9.12.1","attempts":0, "slides":[s.slide for s in exam.candidates]}
+        row = {"engine":examiner.LOCAL,"digest":digest,"replay":bool(replay),"round":iteration+1, "requested":mode,"case":case, "expected":expected, "version":"0.9.12.2","attempts":0, "slides":[s.slide for s in exam.candidates]}
         if hybrid_local:
             row["engine"] = hybrid.LIVE if exam.history else hybrid.PLAN
             row["digest"] = digests[row["engine"]]

@@ -31,8 +31,22 @@ def extract(path):
             name = posixpath.normpath(posixpath.join("ppt", rel[node.attrib[key]])).lstrip("/")
             if not name.startswith("ppt/slides/"):
                 continue
-            text = " ".join(" ".join(t.text or "" for t in xml(name).findall(".//{*}t")).split())
-            if not substantive(text) or len(text) < 30 or re.match(r"^(agenda|terima kasih|daftar isi|referensi)\b",text,re.I):
+            root = xml(name)
+            paragraphs = root.findall(".//{*}p") or [root]
+            lines = [" ".join("".join(t.text or "" for t in p.findall(".//{*}t")).split())
+                     for p in paragraphs]
+            if paragraphs == [root]:
+                lines = [t.text or "" for t in root.findall(".//{*}t")]
+            lines = [line for line in lines if line.strip()]
+            if any(re.match(r"^(terima kasih|thank you)\b",line,re.I) for line in lines[:2]):
+                continue
+            if page == 1 and any(re.search(r"\b(disusun oleh|dosen pembimbing|program studi)\b",line,re.I)
+                                 for line in lines):
+                continue
+            # A repeated identity footer must not invalidate the body of the slide.
+            text = " ".join(line for line in lines if not re.fullmatch(r"\d{1,3}",line)
+                            and not re.search(r"\b(nim|nip|nomor mahasiswa|disusun oleh|dosen pembimbing|\d{10,16})\b",line,re.I))
+            if not substantive(text) or len(text) < 30:
                 continue
             sources.append(dict(id=page,slide=page,text=text[:600]))
     if not sources:

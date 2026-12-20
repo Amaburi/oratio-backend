@@ -66,3 +66,14 @@ class Slides(TestCase):
         self.assertEqual(len(probes),8)
         self.assertEqual(len({r["input_question"] for r in probes}),1)
         self.assertEqual({r["requested"] for r in probes},{"none","bm25","hybrid","auto"})
+
+    def test_identity_footer_and_split_runs(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder)/"demo.pptx"
+            with ZipFile(path,"w") as z:
+                z.writestr("ppt/presentation.xml", '<p xmlns:r="urn:test"><sldId r:id="a"/><sldId r:id="b"/></p>')
+                z.writestr("ppt/_rels/presentation.xml.rels", '<rels><r Id="a" Target="slides/slide1.xml"/><r Id="b" Target="slides/slide2.xml"/></rels>')
+                footer = "<p><t>KERJA PRAKTIK / Nama / </t><t>123456789012</t></p>"
+                z.writestr("ppt/slides/slide1.xml", "<s><p><t>Peng</t><t>ujian transaksi dan nomor dokumen unik.</t></p>"+footer+"</s>")
+                z.writestr("ppt/slides/slide2.xml", "<s><p><t>Presentasi</t></p><p><t>Terima kasih.</t></p>"+footer+"</s>")
+            self.assertEqual(extract(path),[dict(id=1,slide=1,text="Pengujian transaksi dan nomor dokumen unik.")])

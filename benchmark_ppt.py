@@ -11,7 +11,8 @@ from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 import httpx
-from app.examiner import Exam, decide
+from app.examiner import Exam, decide, substantive
+from benchmark import fixture
 
 
 def extract(path):
@@ -31,7 +32,7 @@ def extract(path):
             if not name.startswith("ppt/slides/"):
                 continue
             text = " ".join(" ".join(t.text or "" for t in xml(name).findall(".//{*}t")).split())
-            if len(text) < 30 or re.match(r"^(agenda|terima kasih|daftar isi|referensi)\b",text,re.I):
+            if not substantive(text) or len(text) < 30 or re.match(r"^(agenda|terima kasih|daftar isi|referensi)\b",text,re.I):
                 continue
             sources.append(dict(id=page,slide=page,text=text[:600]))
     if not sources:
@@ -41,14 +42,19 @@ def extract(path):
 
 async def run(path):
     slides = extract(path)
+    title = path.stem.replace("_"," ")[:150]
+    width = max(12,min(120,1750//len(slides)-5))
+    overview = "\n".join(f"{s['slide']} {s['text'][:width]}" for s in slides)[:1800]
     rows = []
-    out = Path("oratio-ppt-0916-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
-    async def test(exam):
-        row = {"version":"0.9.1.6","attempts":0, "slides":[s.slide for s in exam.candidates]}
+    out = Path("oratio-ppt-092-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
+    async def test(exam, case="ppt", expected=None):
+        row = {"case":case, "expected":expected, "version":"0.9.2","attempts":0, "slides":[s.slide for s in exam.candidates]}
         start = perf_counter()
         result = None
         try:
             result = await asyncio.wait_for(decide(exam,row), 45 if not exam.history else 5)
+            if expected:
+                row["action_matches"] = result.action == expected
             row.update(status="valid", action=result.action, question=result.question, source=result.source)
         except (TimeoutError, httpx.TimeoutException):
             row.update(status="timeout")
@@ -62,16 +68,27 @@ async def run(path):
         out.write_text(json.dumps(rows,ensure_ascii=False,indent=2))
         return result
     for start in range(0,len(slides),5):
-        exam = Exam(title="Simulasi sidang",adaptive=True,cloud=False,candidates=slides[start:start+5],
+        exam = Exam(title=title,overview=overview,adaptive=True,cloud=False,candidates=slides[start:start+5],
                     current=None,history=[],manuscript="",probe_allowed=False,more=False)
         first = await test(exam)
         if first:
             current = next(s for s in exam.candidates if s.id==first.source)
-            await test(Exam(title=exam.title, adaptive=True,cloud=False, current=current,
+            await test(Exam(title=exam.title, overview=overview, adaptive=True,cloud=False, current=current,
                             candidates=[s for s in exam.candidates if s!=current],
                             history=[dict(source=current.id,question=first.question,
                                           answer="Menurut saya sudah pasti begitu.")],
                             manuscript="",probe_allowed=True,more=False))
+    # Fixed ERP controls are independent of the deck. Never count them as PPT results.
+    for name, answer, expected in [
+        ("vague", None, "probe"), ("specific", None, "ask"),
+        ("wrong", "Dua pengajuan boleh memakai nomor dokumen yang sama karena nomor tidak harus unik.", "probe"),
+        ("contradictory", "Nomor dokumen selalu unik, tetapi dua pengajuan dapat menyimpan nomor dokumen yang sama.", "probe"),
+    ]:
+        control = fixture(name if answer is None else "vague")
+        if answer:
+            control.history[-1].answer = answer
+        print("Kontrol ERP",name,flush=True)
+        await test(control, "control_"+name, expected)
     print(out)
 
 

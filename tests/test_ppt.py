@@ -15,3 +15,28 @@ class Slides(TestCase):
                 z.writestr("ppt/slides/slide2.xml", "<s><t>Agenda</t></s>")
                 z.writestr("ppt/slides/slide1.xml", "<s><t>Pengukuran latensi</t><t>pada setiap perangkat pengguna.</t></s>")
             self.assertEqual(extract(path), [dict(id=2,slide=2,text="Pengukuran latensi pada setiap perangkat pengguna.")])
+
+    def test_controls_are_separate(self):
+        import asyncio, json, os
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        from benchmark_ppt import run
+        requests = []
+        async def respond(exam, stats):
+            requests.append(exam)
+            return SimpleNamespace(action="probe" if exam.history else "ask",
+                question="Bagaimana Anda menguji nomor dokumen unik?", source=1)
+        with TemporaryDirectory() as folder, patch("benchmark_ppt.extract",return_value=[
+                dict(id=1,slide=1,text="Nomor dokumen unik untuk pengajuan.")]), patch(
+                "benchmark_ppt.decide",side_effect=respond), patch("builtins.print"):
+            old = os.getcwd()
+            try:
+                os.chdir(folder)
+                asyncio.run(run(Path("Dokumen_ERP.pptx")))
+                rows=json.loads(next(Path(folder).glob("*.json")).read_text())
+            finally:
+                os.chdir(old)
+        self.assertEqual(requests[0].title,"Dokumen ERP")
+        self.assertEqual(len(set(r.history[-1].answer for r in requests[2:])),4)
+        self.assertFalse(rows[3]["action_matches"])
+        self.assertEqual([r["case"] for r in rows[:2]],["ppt","ppt"])

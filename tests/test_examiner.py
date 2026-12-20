@@ -244,8 +244,8 @@ class AdaptiveTests(unittest.TestCase):
         used = set()
         topics = [topic(s,slides,used) for s in slides]
         self.assertIn("Impor Excel", topics[1]["claim"])
-        self.assertIn("duplikasi", topics[1]["verify"])
-        self.assertIn("beban", topics[2]["hypothetical"])
+        self.assertNotIn("verify", topics[1])
+        self.assertIn("latensi", topics[2]["terms"])
         for source, item in zip(slides,topics):
             self.assertIn(item["claim"],source.text)
 
@@ -292,3 +292,22 @@ class AdaptiveTests(unittest.TestCase):
         self.assertIn("impor Excel", q)
         self.assertNotIn("memeriksa dan", q)
         check_language(q.lower())
+
+    def test_focus_and_history_do_not_import_unrelated_risk(self):
+        from app.examiner import focus_turn, check_focus, check_language
+        import benchmark
+        exam = benchmark.fixture("vague")
+        exam.current.text = "Riwayat revisi dan kewenangan pengajuan ulang. Nomor dokumen unik dibuat otomatis untuk pengajuan."
+        exam.history.insert(0, Turn(source=1,question="Apa fungsi nomor?",answer="Identitas pengajuan."))
+        data = focus_turn(exam)
+        self.assertNotIn("revisi", data["material"])
+        self.assertEqual(data["previous"][0]["answer"], "Identitas pengajuan.")
+        with self.assertRaisesRegex(ValueError,"leading_probe"):
+            check_focus(exam, "Apakah riwayat revisi penting untuk mencegah nomor ganda?")
+        with self.assertRaisesRegex(ValueError,"circular"):
+            check_language("bagaimana mencegah duplikasi nomor transaksional dalam sistem yang bekerja secara transaksional?")
+
+    def test_related_and_closing(self):
+        from app.examiner import related, substantive
+        self.assertFalse(substantive("16 / TERIMA KASIH Arsyad"))
+        self.assertIn("ganda",related("Nomor unik untuk pengajuan", "Impor Excel\nPengujian nomor unik untuk pengajuan ganda"))

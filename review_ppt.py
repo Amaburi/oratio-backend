@@ -19,6 +19,11 @@ def summary(rows):
     switches = [r["prepare_qwen2.5:3b_ms"] for r in rows if "prepare_qwen2.5:3b_ms" in r]
     return dict(depth_reviewed=len(depth),mean_depth=mean(depth) if depth else None,total=len(base),valid=sum(r["status"]=="valid" for r in base),
                 planned_pairs=sum(not r.get("input_question") and bool(r.get("hybrid_local") or r.get("single_suite")) for r in ppt),
+                live_prepared=sum(bool(r.get("reserve_used")) for r in paired),
+                live_llm_calls=sum(r.get("attempts",0) for r in paired),
+                live_timeouts=sum(r["status"]=="timeout" for r in paired),
+                live_mean_ms=round(mean([r.get("elapsed_ms",0) for r in paired])) if paired else None,
+                plans_with_reserves=sum(bool(r.get("reserves")) for r in ppt if not r.get("input_question")),
                 attempted_pairs=len(paired), successful_pairs=sum(bool(r.get("action_matches")) for r in paired),
                 switch_mean_ms=round(mean(switches)) if switches else None,
                 switch_errors=sum("switch_error" in r for r in rows),

@@ -64,7 +64,7 @@ async def suite(args):
                     and not x.get("remote_model") and not x.get("remote_host")),None)
     if not model or examiner.LOCAL!="qwen2.5:3b":
         raise SystemExit("Perlu qwen2.5:3b lokal.")
-    out=Path("oratio-consistency-0912-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
+    out=Path("oratio-consistency-09121-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
     data=dict(model=examiner.LOCAL,rubric=RUBRIC,decks={})
     with TemporaryDirectory() as folder:
         cases=[(args.slides,args.report,args.replay,False)] + [(p,None,None,False) for p in args.extra]

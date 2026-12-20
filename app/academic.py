@@ -183,3 +183,26 @@ def signature(text):
                 if re.search(rx,q):
                     return obj,event
     return None
+
+
+def check_premise(q, source, link):
+    """Conservative guard for asserted outcomes. Hypothetical tests remain allowed."""
+    if re.search(r"(?<!\w)(?:goal\.(?:gap|test)|required_term|followup|anchors?|"
+                 r"satu skenario kegagalan spesifik|skenario kegagalan spesifik dan indikatornya|"
+                 r"(?:sesuai|ikuti) urutan topik|sistem menyisipkan|"
+                 r"maksimal \d+ (?:kata|karakter)|jangan (?:salin|tulis|karang|sebut)|"
+                 r"gunakan istilah (?:teknis|objek)|isi (?:json|question))\b",q):
+        raise ValueError("instruction_echo")
+    material = " ".join((source.text+" "+link.get("support","")).casefold().split())
+    verdict = re.compile(r"\b(?:tidak memuaskan|tidak akurat|tidak efektif|gagal total|"
+                         r"(?:lebih )?(?:buruk|unggul|rendah|tinggi) dari(?:pada)?|"
+                         r"terbukti (?:efektif|berhasil|gagal)|"
+                         r"(?:akurasi|kinerja|performa|macro f1|hasilnya|recall|presisi|skor)"
+                         r"(?: yang| model| sangat| begitu| sudah| justru| menjadi){0,3} "
+                         r"(?:buruk|rendah|tinggi|menurun|meningkat|jelek|bagus))\b")
+    for match in verdict.finditer(q):
+        if match.group() in material:
+            continue
+        prefix = re.split(r"[,;.!?]",q[:match.start()])[-1]
+        if not re.search(r"\b(jika|bila|apabila|seandainya|andaikan|misalnya)\b",prefix):
+            raise ValueError("unsupported_result")

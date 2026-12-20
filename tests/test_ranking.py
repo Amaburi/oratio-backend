@@ -24,11 +24,13 @@ class Ranking(IsolatedAsyncioTestCase):
 
     async def test_revalidate_reserve(self):
         stats={}
-        with patch("app.examiner.generate",return_value={"action":"probe","question":QUESTION}):
+        with patch("app.examiner.generate",return_value={"action":"probe","question":QUESTION}) as generate:
             result=await decide(self.e,stats)
         self.assertEqual(result.question,self.detail)
         self.assertEqual(stats["decision_origin"],"validated_reserve")
-        self.assertEqual(stats["generation_failure"],"validation")
+        generate.assert_not_awaited()
+        self.assertEqual(stats["attempts"],0)
+        self.assertNotIn("generation_failure",stats)
 
     async def test_forbid_wrong_source_and_repeat(self):
         for card in [Card(source=2,question=self.detail),Card(source=1,question=QUESTION)]:

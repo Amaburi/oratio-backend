@@ -180,3 +180,9 @@ Jalankan `python benchmark_ppt.py slide.pptx laporan.pdf --rounds 2`. Dengan E5 
 Kebijakan dialog menggabungkan kecocokan topik dengan tanda mekanisme, bukti, dan konflik. Ini heuristik, bukan penilaian kebenaran. advance memilih kartu tervalidasi tanpa generasi bila tersedia, atau meminta satu pertanyaan baru. Jika topik habis, sesi dapat ditutup. probe meminta klarifikasi, review membiarkan model menilai jawaban parsial. Riwayat backend terbatas pada lima giliran terakhir.
 
 Jalankan benchmark PPT seperti versi sebelumnya. Pisahkan ppt, control_* (ERP) dan transfer_* (contoh SER sintetis tanpa laporan). Periksa policy_reason, decision_origin, attempts serta action_matches. Origin prepared dan policy tidak mengukur kemampuan generasi Qwen. Kecocokan tindakan tidak menjamin kualitas pertanyaan. Bandingkan juga terhadap strategi yang selalu memilih probe.
+
+### Oratio 0.9.6
+
+Perencanaan awal meminta hingga dua alternatif tambahan dalam satu panggilan. Kandidat valid diberi skor heuristik relevansi (0–4), kedalaman (0–4), dan kejelasan (0–2). Skor untuk pengurutan internal, bukan nilai mutu manusia. Pertanyaan terbaik tiap sumber masuk bank utama. Alternatif yang memperkenalkan sudut uji baru dapat menjadi cadangan pendalaman lokal setelah pemeriksaan ulang terhadap jawaban dan riwayat. Cadangan ini hanya berlaku saat bukti kurang dan generasi gagal.
+
+Jalankan benchmark PPT seperti sebelumnya. Bandingkan direct_model_success, used_reserve, generation_failure dan status akhir secara terpisah. Cadangan hanya berasal dari mode, kelompok slide dan putaran yang sama. Periksa waktu perencanaan dan relevansi secara manual.

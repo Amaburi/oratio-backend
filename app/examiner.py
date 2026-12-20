@@ -42,6 +42,7 @@ class Exam(Strict):
     rag_session: str | None = Field(default=None,pattern=r"^[a-zA-Z0-9_-]{16,64}$")
     adaptive: bool = False
     cloud: bool = False
+    reserves: list[Card] = Field(default_factory=list,max_length=5)
     prepared: list[Card] = Field(default_factory=list,max_length=8)
     title: str = Field(max_length=300)
     candidates: list[Source] = Field(max_length=8)
@@ -154,7 +155,9 @@ def validate(exam, d):
     for turn in exam.history:
         old = terms(turn.question)
         if similar(q, turn.question) or len(tokens & old) >= .75 * len(tokens | old):
-            raise ValueError("duplicate")
+            if not (exam.adaptive and d.action == "probe" and turn is exam.history[-1] and turn.source == d.source
+                    and deepens(turn.question, q)):
+                raise ValueError("duplicate")
     if d.action == "probe" and exam.adaptive:
         check_focus(exam, q)
         last = exam.history[-1]
@@ -213,6 +216,7 @@ Temukan sendiri satu celah antara klaim dan buktinya. Pilih pembanding, asumsi a
 kondisi kegagalan yang paling relevan. Tanyakan bukti yang membedakan dua kemungkinan.
 Konteks pendukung hanya untuk memahami hubungan. Jangan mengarang fitur atau hasil.
 Buat satu kalimat tanya pendek per topik sesuai urutan memakai istilah khas dari terms.
+Tambahkan tepat jumlah alternatif yang diminta pada topik paling penting. Uji sudut berbeda melalui bukti atau kondisi kegagalan.
 Hindari nama orang, judul, pengulangan, dan pertanyaan ya atau tidak. Isi cards dengan question."""
 ROUTE = RULES + """
 Pilih action yang diizinkan dan isi question sesuai tindakan.
@@ -241,6 +245,48 @@ def keywords(text):
     return terms(text) - set("bagaimana mengapa mana memilih risiko terjadi ketika saat "
                              "penggunaan terhadap melalui melakukan penting utama cara "
                              "satu juga dapat hanya lebih sudah sangat menjadi contoh".split())
+
+
+def quality(question, source):
+    """Ranking heuristic, never a correctness probability."""
+    q = norm(question)
+    relevance = min(4, len(concepts(q) & concepts(source.text)))
+    depth = 2 * bool(re.search(r"bukti|menguji|mengukur|membedakan|mencegah|memastikan|dampak|berbeda|stabil|risiko", q))
+    depth += 2 * bool(re.search(r"\b(jika|ketika|tanpa|dibanding|meskipun|gagal|seandainya)\b", q))
+    clarity = int(len(q) <= 125) + int(not q.startswith("apakah "))
+    return dict(relevance=relevance, depth=depth, clarity=clarity,
+                total=relevance+depth+clarity)
+
+
+def deepens(old, new):
+    # A new test or counterexample may reuse names and technical terms.
+    shared = concepts(old) & concepts(new)
+    delta = concepts(new) - concepts(old)
+    return bool(shared and len(delta) >= 2 and re.search(
+        r"bukti|indikator|catatan|gagal|pembanding|perbedaan|skenario|\blog\b|batas|ukuran|dampak|risiko",
+        " ".join(sorted(delta))))
+
+
+def reserve_probe(exam, stats):
+    if not (exam.current and exam.history and exam.probe_allowed and
+            stats.get("policy") == "probe" and stats.get("policy_reason") == "missing_evidence"):
+        return None
+    turn = exam.history[-1]
+    for card in exam.reserves:
+        if card.source != turn.source or not deepens(turn.question,card.question):
+            continue
+        if not (concepts(card.question) & concepts(turn.question) & concepts(exam.current.text)):
+            continue
+        if len(concepts(card.question) - concepts(turn.answer)) < 2:
+            continue
+        try:
+            result = grounded(exam,card,"probe")
+        except ValueError:
+            continue
+        stats["decision_origin"] = "validated_reserve"
+        stats["reserve_used"] = True
+        return result
+    return None
 
 
 def similar(a, b):
@@ -363,6 +409,8 @@ def check_focus(exam, question):
 def check_language(q):
     if re.search(r"\.(?:\s*\.){2}|…|_{3,}|\[.*?\]|\{.*?\}|\bjika\s*,", q):
         raise ValueError("placeholder")
+    if re.search(r"^apakah .{1,100}(sudah benar|sudah tepat|cukup baik|sudah sesuai)\?$",q):
+        raise ValueError("empty_verification")
     if re.search(r"^apakah .{1,135}\b(apa saja|bagaimana|mengapa)\b|mengelola pengelolaan", q):
         raise ValueError("malformed_question")
     if re.search(r"memeriksa dan memverifikasi|memverifikasi hal (ini|tersebut)|"
@@ -544,6 +592,20 @@ async def retrieve_context(exam, stats):
 
 
 async def adaptive_decision(exam, stats):
+    try:
+        if exam.history and exam.reserves and not exam.cloud:
+            return await asyncio.wait_for(attempt_turn(exam,stats),4.6)
+        return await attempt_turn(exam,stats)
+    except (ValueError,httpx.HTTPError,TimeoutError) as exc:
+        fallback = reserve_probe(exam,stats)
+        if fallback:
+            stats["generation_failure"] = ("validation" if isinstance(exc,ValueError)
+                else "timeout" if isinstance(exc,(TimeoutError,httpx.TimeoutException)) else "transport")
+            return fallback
+        raise
+
+
+async def attempt_turn(exam, stats):
     start = monotonic()
     try:
         evidence = await retrieve_context(exam, stats)
@@ -588,7 +650,10 @@ async def run_once(exam, stats, evidence, repair=False):
                     item["related"] = link
             data = dict(title=exam.title[:150], context=exam.manuscript[:400],
                         overview=exam.overview, topics=topics)
-            result = await generate(exam, stats, PLAN + correction, data, output_schema(count=len(selected)), 480)
+            extra = 0 if repair else min(2,len(selected))
+            data["alternatives"] = extra
+            result = await generate(exam, stats, PLAN + correction, data,
+                                    output_schema(count=len(selected)+extra), 620)
             cards = result.get("cards") if isinstance(result, dict) else None
             if not isinstance(cards, list):
                 raise ValueError("invalid_plan")
@@ -604,14 +669,26 @@ async def run_once(exam, stats, evidence, repair=False):
                     focus = next(t for s,t in zip(selected,topics) if s.id == card.source)
                     if not keywords(focus["claim"]) & keywords(d.question):
                         raise ValueError("claim_mismatch")
-                    if any(old.source == d.source or similar(old.question, d.question) for old in accepted):
+                    if any(similar(old.question, d.question) for old in accepted):
                         raise ValueError("duplicate")
                     accepted.append(d)
                 except ValueError as exc:
                     rejection(stats, exc)
             if not accepted:
                 raise ValueError("empty_plan")
-            accepted.sort(key=lambda d: norm(d.question).startswith("apakah "))
+            by_id = {s.id:s for s in selected}
+            def score(d):
+                return quality(d.question,by_id[d.source])
+            accepted.sort(key=lambda d:score(d)["total"],reverse=True)
+            winners, reserves = {}, {}
+            for candidate in accepted:
+                winner = winners.setdefault(candidate.source,candidate)
+                if winner != candidate and deepens(winner.question,candidate.question):
+                    reserves.setdefault(candidate.source,dict(source=candidate.source,question=candidate.question))
+            stats["candidate_count"] = len(accepted)
+            stats["reserves"] = list(reserves.values())
+            accepted = list(winners.values())
+            stats["ranking"] = [dict(source=d.source,**score(d)) for d in accepted]
             stats["bank_size"] = len(accepted)
             stats["bank"] = [dict(source=d.source, question=d.question) for d in accepted[1:]]
             return accepted[0]
@@ -637,7 +714,7 @@ async def run_once(exam, stats, evidence, repair=False):
             data = focus | {"signal":state, "reason":reason}
             prompt = RULES + """
 Jika reason off_topic, kembalikan fokus ke materi. Jika signal conflict atau possible_conflict, minta klarifikasi dua pernyataan yang bertentangan tanpa menghakimi. Jika vague, gali mekanismenya. Pilih probe. Pertahankan satu istilah dari anchors.
-Identifikasi bagian pertanyaan yang belum dijawab. Tanyakan satu bukti yang dapat diamati
+Jangan ulang inti pertanyaan. Gunakan istilah teknis dari anchors dalam pertanyaan baru. Identifikasi bagian yang belum dijawab. Tanyakan satu bukti yang dapat diamati
 atau satu langkah yang dapat diperagakan. Jangan berpindah mekanisme atau menanyakan
 apakah sesuatu penting. Jangan mengulang jawaban atau pertanyaan lama."""
             result = await generate(exam, stats, prompt + correction, data, output_schema(["probe"]), 100)

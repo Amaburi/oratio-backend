@@ -118,13 +118,13 @@ async def run(path, report=None, rounds=1, transfer=False):
             modes.extend(["hybrid","auto"])
         except (ImportError,OSError,RuntimeError,ValueError) as err:
             print("Hybrid dilewati. Jalankan python prepare_rag.py",type(err).__name__)
-    out = Path("oratio-ppt-095-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
+    out = Path("oratio-ppt-096-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
     async def test(exam, case="ppt", expected=None):
         exam.rag_session = sessions[mode]
         if chunks and not case.startswith("transfer_"):
             exam.passages = shortlist(exam,chunks)
             exam.retrieval = mode
-        row = {"round":iteration+1, "requested":mode,"case":case, "expected":expected, "version":"0.9.5","attempts":0, "slides":[s.slide for s in exam.candidates]}
+        row = {"round":iteration+1, "requested":mode,"case":case, "expected":expected, "version":"0.9.6","attempts":0, "slides":[s.slide for s in exam.candidates]}
         if exam.history:
             row["input_question"] = exam.history[-1].question
         start = perf_counter()
@@ -142,6 +142,8 @@ async def run(path, report=None, rounds=1, transfer=False):
             row.update(status="transport")
         if expected:
             row.setdefault("action_matches",False)
+        row["used_reserve"] = bool(row.get("reserve_used"))
+        row["direct_model_success"] = row["status"]=="valid" and row.get("decision_origin")=="model"
         row["elapsed_ms"] = round((perf_counter()-start)*1000)
         rows.append(row)
         print(row["status"],row.get("question",row.get("rejections")),flush=True)
@@ -155,16 +157,18 @@ async def run(path, report=None, rounds=1, transfer=False):
         for start in range(0,len(slides),5):
             exam = Exam(title=title,overview=overview,adaptive=True,cloud=False,candidates=slides[start:start+5],
                         current=None,history=[],manuscript="",probe_allowed=False,more=False)
+            reserves = {}
             for mode in order:
                 print("Putaran",iteration+1,mode,flush=True)
                 generated = await test(exam.model_copy(deep=True))
+                reserves[mode] = rows[-1].get("reserves",[])
                 if generated:
                     fixed.setdefault(start,generated)
             first = fixed.get(start)
             if first:
                 current = next(s for s in exam.candidates if s.id==first.source)
                 for mode in order:
-                    await test(Exam(title=exam.title, overview=overview, adaptive=True,cloud=False,current=current,
+                    await test(Exam(title=exam.title, overview=overview, adaptive=True,cloud=False,current=current,reserves=reserves[mode],
                                     candidates=[s for s in exam.candidates if s!=current],
                                     history=[dict(source=current.id,question=first.question,
                                                   answer="Menurut saya sudah pasti begitu.")],

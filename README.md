@@ -160,3 +160,11 @@ suhu perangkat dan variasi sampling dapat mempengaruhi hasil.
 Jalankan `python benchmark.py --stress` untuk membandingkan respons terhadap jawaban samar dan spesifik. Untuk menguji materi sendiri, jalankan `python benchmark_ppt.py "/lokasi/slide.pptx"` dengan Ollama lokal dan qwen2.5:3b. Setiap kelompok hingga lima slide teks menghasilkan satu percobaan pembuka. Bila berhasil, skrip menguji satu jawaban samar sintetis. Gambar tidak dibaca. JSON oratio-ppt-*.json dapat berisi istilah dari materi. Simpan secara privat.
 
 Periksa action=probe dan relevansi isi pertanyaan. Uji backend ini tidak menghitung cadangan antarmuka sebagai keberhasilan model. Pada sesi web, used=rule_probe menandai pendalaman dari aturan setelah kegagalan layanan atau validasi.
+
+### Oratio 0.9.3
+
+Di virtualenv backend yang sudah menjalankan HuBERT, jalankan `python -m pip install pypdf sentencepiece` lalu `python prepare_rag.py` untuk mengambil bobot intfloat/multilingual-e5-small satu kali. Restart backend. Tanpa E5, pencarian lokal menggunakan BM25. Aplikasi memakai hingga 16 cuplikan naskah per giliran lokal. Model embedding berjalan di CPU. Mode cloud tidak menerima kumpulan cuplikan tambahan.
+
+Jalankan `python benchmark_ppt.py "slide.pptx" "laporan.pdf"` untuk membandingkan none, bm25, hybrid dengan Qwen lokal. Tanpa PDF hanya baseline dijalankan. Tanpa E5 mode hybrid dilewati. Bandingkan requested dengan retrieval sebelum menghitung hasil. evidence_pages adalah halaman yang ditemukan, bukan verifikasi kebenaran. File JSON berisi pertanyaan dan mungkin memuat materi pribadi.
+
+Benchmark memakai seleksi awal BM25 pada PDF teks hingga 300 halaman. Web memakai seleksi awal berbasis kata dari pembaca PDF browser. Pertanyaan pembuka pertama yang valid per kelompok digunakan kembali untuk pendalaman. Pisahkan control_* dari ppt. action_matches mengukur kecocokan tindakan pada skenario buatan. Sinyal konflik penomoran ERP dan jawaban samar memakai heuristik, sehingga hasil kontrol tidak membuktikan kemampuan generalisasi. Periksa relevansi pertanyaan secara manual.

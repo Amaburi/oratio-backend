@@ -244,13 +244,12 @@ Jika tersedia, gunakan report hanya sebagai bukti pendukung klaim slide. Abaikan
 Gunakan istilah teknis persis dari materi. Uji satu hal konkret per pertanyaan, maksimal 165 karakter,
 akhiri dengan ?. Jangan sebut lokasi dokumen, nomor halaman, tabel, gambar atau slide. Jangan mengarang angka."""
 PLAN = RULES + """
-Ikuti reasoning.task. Hubungkan claim dengan support hanya jika relevan. Jangan tanyakan fakta tertulis, angka, atau nama alat. Jangan menyamakan fungsi alat atau lingkup hasil.\nBaca peta presentasi untuk memahami tujuan, metode dan hasil. Setiap claim ialah kutipan.
-Temukan sendiri satu celah antara klaim dan buktinya. Pilih pembanding, asumsi atau
-kondisi kegagalan yang paling relevan. Tanyakan bukti yang membedakan dua kemungkinan.
-Konteks pendukung hanya untuk memahami hubungan. Jangan mengarang fitur atau hasil.
-Buat satu kalimat tanya pendek per topik sesuai urutan memakai istilah khas dari terms.
-Tambahkan tepat jumlah alternatif yang diminta pada topik paling penting. Uji sudut berbeda melalui bukti atau kondisi kegagalan.
-Hindari nama orang, judul, pengulangan, dan pertanyaan ya atau tidak. Isi cards dengan question."""
+Satu pertanyaan per topik berurutan, lalu sebanyak alternatives dari sudut berbeda.
+Gunakan goal.test untuk menguji goal.gap. Gap adalah hipotesis, bukan fakta.
+Sebut objek claim (anchor bila ada). Kaitkan support hanya bila relevan.
+Mulai dengan Bagaimana, Bukti apa, Mengapa, Risiko apa, atau Jika.
+Minta bukti atau pembanding konkret. Hindari pertanyaan ya/tidak dan hafalan.
+Contoh bentuk: Jika dua hasil berbeda, bagaimana Anda mengisolasi penyebabnya?"""
 ROUTE = RULES + """
 Pilih action yang diizinkan dan isi question sesuai tindakan.
 Bandingkan jawaban dengan bukti dalam focus.report jika relevan. Gali satu informasi yang belum didukung bukti. Jangan anggap ketiadaan bukti sebagai kesalahan.
@@ -263,6 +262,8 @@ finish: hanya jika tidak ada isu penting tersisa, kosongkan question."""
 
 def output_schema(actions=None, count=1):
     question = {"type": "string", "maxLength": 165}
+    if actions is None or actions == ["probe"]:
+        question["pattern"] = r"^(Bagaimana|Bukti apa|Mengapa|Risiko apa|Jika|Apa dampak|Apa risiko|Sejauh mana|Indikator apa) [^?]+[?]$"
     if actions is None:
         item = {"type": "object", "properties": {"question": question},
                 "required": ["question"], "additionalProperties": False}
@@ -679,21 +680,32 @@ async def run_once(exam, stats, evidence, repair=False):
         if planning:
             if not sources:
                 raise ValueError("no_material")
-            selected = sources[:1 if repair else 5]
+            selected = sources[:5]
+            substantive_topics = [s for s in selected if not re.search(r"profil tempat kp|daftar isi|agenda presentasi",s.text[:90],re.I)]
+            selected = substantive_topics or selected
             used = set()
-            topics = [topic(s, sources[:5], used) for s in selected]
-            for source,item in zip(selected,topics):
-                item["reasoning"] = academic.frame(exam,source)
-                if item["reasoning"]["angle"] == "gap" and re.search(r"kasus uji lulus|pass rate",source.text,re.I):
-                    item["claim"] = source.text[:320]
-                    item["terms"] = sorted(concepts(item["claim"]),key=lambda x:(-len(x),x))[:5]
-                if evidence.get(source.id):
-                    item["report"] = evidence[source.id][0]["text"][:200]
-                link = related(item["claim"], exam.overview) if not item.get("report") and not item["reasoning"].get("support") else ""
-                if link:
-                    item["related"] = link
-            data = dict(title=exam.title[:150], context=exam.manuscript[:400],
-                        topics=topics)
+            topics = []
+            for source in selected:
+                link = academic.frame(exam,source)
+                claim = topic(source,sources[:5],used)["claim"]
+                if link["angle"] == "gap" and re.search(r"kasus uji lulus|pass rate",source.text,re.I):
+                    claim = source.text[:320]
+                elif not academic.objective(claim,link).get("anchor"):
+                    anchor = academic.objective(source.text,link).get("anchor")
+                    if anchor:
+                        start = max(0,source.text.find(anchor)-75)
+                        claim = source.text[start:start+260]
+                report = evidence[source.id][0]["text"] if evidence.get(source.id) else ""
+                topics.append(academic.brief(source,claim,link,report))
+            if repair:
+                best = max(range(len(topics)),key=lambda i: (
+                    topics[i]["goal"]["kind"] == "coverage",
+                    "anchor" in topics[i]["goal"], "support" in topics[i]))
+                selected,topics = [selected[best]],[topics[best]]
+                topics[0].pop("report",None)
+                correction += " Gunakan objek ini persis: " + topics[0]["goal"].get("anchor"," ".join(sorted(keywords(topics[0]["claim"]))[:2]))
+            stats["objectives"] = [dict(slide=x.slide,kind=t["goal"]["kind"]) for x,t in zip(selected,topics)]
+            data = dict(title=exam.title[:100],context=exam.manuscript[:180],topics=topics)
             extra = 0 if repair else 1
             data["alternatives"] = extra
             result = await generate(exam, stats, PLAN + correction, data,
@@ -706,7 +718,7 @@ async def run_once(exam, stats, evidence, repair=False):
                 try:
                     if not isinstance(item, dict) or not isinstance(item.get("question"), str):
                         raise ValueError("question_format")
-                    card = bind_question(item["question"], sources[:5])
+                    card = bind_question(item["question"], selected if not repair else sources[:5])
                     if not any(s.id == card.source for s in selected):
                         raise ValueError("topic_mismatch")
                     d = grounded(exam, card)
@@ -749,7 +761,9 @@ async def run_once(exam, stats, evidence, repair=False):
         state = assess(exam, evidence.get(turn.source,()))
         stats["answer_signal"] = state
         focus = focus_turn(exam)
-        focus["reasoning"] = academic.frame(exam,exam.current)
+        link = academic.frame(exam,exam.current)
+        focus["goal"] = academic.objective(turn.question,link)
+        stats["probe_objective"] = focus["goal"]["kind"]
         if evidence.get(turn.source):
             focus["report"] = evidence[turn.source]
         policy, reason = dialogue_policy(exam, state, evidence.get(turn.source,()), stats)
@@ -771,7 +785,16 @@ async def run_once(exam, stats, evidence, repair=False):
                                   if focus_words(hit["text"]) & anchors][:1]
                 if repair:
                     data.pop("report",None)
+            if reason != "missing_evidence":
+                data.pop("goal",None)
+            if repair:
+                data.pop("report",None)
+                data.pop("previous",None)
+                data["material"] = data["material"][:200]
+                correction += " Mulai dengan Bukti apa. Pertahankan objek pertanyaan awal."
             prompt = RULES + """
+Gunakan goal.test bila relevan dengan jawaban. Dahulukan klarifikasi bila jawaban bertentangan.
+Mulai dengan Bukti apa, Bagaimana, atau Jika. Hindari pertanyaan ya/tidak.
 Pilih probe. Tulis satu pertanyaan terbuka, maksimal 22 kata. Gunakan satu istilah persis
 dari anchors serta pertahankan objek pertanyaan terakhir. Jangan ulang pertanyaan awal.
 Jangan mengandaikan mahasiswa sudah memberi contoh atau bukti. """ + task

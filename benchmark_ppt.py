@@ -144,7 +144,7 @@ async def run(path, report=None, rounds=1, transfer=False, replay=None, auto_onl
             print("Hybrid dilewati. Jalankan python prepare_rag.py",type(err).__name__)
     if auto_only:
         modes = ["auto"] if chunks else ["none"]
-    out = Path("oratio-ppt-098-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
+    out = Path("oratio-ppt-099-"+datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json")
     async def test(exam, case="ppt", expected=None):
         if case == "ppt":
             n = min(24,len(slides))
@@ -153,7 +153,7 @@ async def run(path, report=None, rounds=1, transfer=False, replay=None, auto_onl
         if mode != "none":
             exam.rag_session = sessions[mode]
             exam.passages = shortlist(exam,chunks)
-        row = {"engine":examiner.LOCAL,"digest":digest,"replay":bool(replay),"round":iteration+1, "requested":mode,"case":case, "expected":expected, "version":"0.9.8","attempts":0, "slides":[s.slide for s in exam.candidates]}
+        row = {"engine":examiner.LOCAL,"digest":digest,"replay":bool(replay),"round":iteration+1, "requested":mode,"case":case, "expected":expected, "version":"0.9.9","attempts":0, "slides":[s.slide for s in exam.candidates]}
         if exam.history:
             row["input_question"] = exam.history[-1].question
         start = perf_counter()
@@ -173,6 +173,9 @@ async def run(path, report=None, rounds=1, transfer=False, replay=None, auto_onl
             row.setdefault("action_matches",False)
         row["used_reserve"] = bool(row.get("reserve_used"))
         row["direct_model_success"] = row["status"]=="valid" and row.get("decision_origin")=="model"
+        if result and result.question:
+            row["academic_review"] = dict(grounded=None,critical=None,answer_on_slide=None,
+                                          reviewer_notes="",origin=row.get("decision_origin"))
         row["elapsed_ms"] = round((perf_counter()-start)*1000)
         rows.append(row)
         print(row["status"],row.get("question",row.get("rejections")),flush=True)

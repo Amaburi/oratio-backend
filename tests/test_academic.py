@@ -53,3 +53,49 @@ class Academic(unittest.TestCase):
         self.b.text = "Pengajuan dokumen bersamaan"
         self.assertEqual(academic.frame(self.exam,self.a)["angle"],"failure")
         self.ask("Bagaimana mencegah duplikasi penomoran dokumen jika transaksi gagal?")
+
+    def test_no_incidental_pdf(self):
+        self.a.text = "Pengujian kontrol akses dokumen dan keluaran PDF"
+        self.b.text = "Template React dan jsPDF untuk ekspor PDF"
+        link = academic.frame(self.exam,self.a)
+        self.assertNotEqual(link["angle"],"roles")
+        item = academic.brief(self.a,self.a.text,link,"Analisis konsumsi bahan bakar")
+        self.assertEqual(item["goal"]["kind"],"authorization")
+        self.assertNotIn("report",item)
+
+    def test_mixed_render(self):
+        self.a.text = "Impor Excel dan auto-generate PDF. approval Template React html2canvas jsPDF"
+        self.b.text = "Frontend PDF generation di browser dengan Tailwind"
+        item = academic.brief(self.a,"Impor Excel",academic.frame(self.exam,self.a))
+        self.assertEqual(item["goal"]["kind"],"render")
+        self.assertIn("html2canvas",item["claim"])
+        self.assertIn("Tailwind",item["support"])
+
+    def test_repair_and_origin(self):
+        import asyncio
+        from unittest.mock import patch
+        from app.examiner import decide
+        calls = []
+        async def model(exam,stats,prompt,data,schema,budget):
+            calls.append(data)
+            stats["attempts"]=len(calls)
+            stats["decision_origin"]="model"
+            q = ("Apakah 551 kasus uji lulus?" if len(calls)==1 else
+                 "Risiko apa yang tersisa meski 551 kasus uji lulus jika statement coverage frontend hanya 8,98%?")
+            return {"cards":[{"question":q}]}
+        stats={}
+        with patch("app.examiner.generate",model):
+            result=asyncio.run(decide(self.exam,stats))
+        self.assertEqual(len(calls),2)
+        self.assertEqual(calls[1]["topics"][0]["goal"]["kind"],"coverage")
+        self.assertEqual(stats["repair_reason"],"direct_lookup")
+        self.assertEqual(stats["decision_origin"],"model")
+        self.assertEqual(result.source,13)
+
+    def test_opening_constraint(self):
+        import re
+        from app.examiner import output_schema
+        spec=output_schema(["probe"])["properties"]["question"]
+        self.assertTrue(re.fullmatch(spec["pattern"],"Bukti apa yang mendukung klaim tersebut?"))
+        self.assertFalse(re.fullmatch(spec["pattern"],"Apakah angka ini benar?"))
+        self.assertNotIn("pattern",output_schema(["finish"])["properties"]["question"])

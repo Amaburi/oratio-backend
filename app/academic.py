@@ -32,6 +32,8 @@ def frame(exam, source):
             if not re.search(left,text):
                 continue
             targets = [s for s in pages.values() if re.search(right,s.text,re.I)]
+            if kind == "roles" and not re.search(r"jspdf|pdf-lib|html2canvas|pdf generation|ekspor pdf|auto-generate pdf|tailwind",text):
+                continue
             if kind == "roles" and left == b:
                 targets = [s for s in targets if re.search("tailwind|browser|react",s.text,re.I)]
             if kind not in ("roles","gap","limits","method"):
@@ -75,3 +77,65 @@ def check(q, source, link):
 def linked(q,source,link):
     extra = words(link.get("support","")) - words(source.text)
     return bool(words(q) & extra and words(q) & words(source.text))
+
+
+# Select the object of the challenge before asking the model to phrase it.
+# A missing measurement in a snippet is not proof that no measurement exists.
+LENSES = (
+    (r"pass rate|kasus uji lulus|statement coverage|coverage frontend", "coverage",
+     "Kelulusan tes belum menentukan luas kode yang diuji.", "Uji risiko tersisa dengan membedakan lingkup tes dan cakupan kode."),
+    (r"penomoran|nomor unik|duplikasi nomor", "concurrency",
+     "Keunikan pada satu permintaan belum menjamin keunikan saat bersamaan.", "Minta bukti jika dua permintaan bersamaan dan satu gagal."),
+    (r"akses|kewenangan|otorisasi", "authorization",
+     "Tampilan dibatasi belum membuktikan pembatasan di server.", "Minta hasil uji saat pengguna mencoba tindakan di luar perannya."),
+    (r"approval|persetujuan|tahap wajib", "workflow",
+     "Urutan normal belum membuktikan tahap wajib tidak dapat dilewati.", "Uji akibat jika persetujuan terlambat atau ditolak."),
+    (r"html2canvas|jspdf|pdf-lib|pdf generation", "render",
+     "Tampilan benar belum menjamin berkas sesuai.", "Uji cara membedakan gangguan tampilan dari kegagalan ekspor PDF."),
+    (r"excel|impor|formulir", "input",
+     "Format seragam belum menjamin isi valid.", "Uji cara mendeteksi data tidak lengkap atau ganda."),
+    (r"pembicara|penutur|speaker", "split",
+     "Kinerja pada suara yang dikenal belum menjamin generalisasi.", "Minta bukti pemisahan identitas penutur saat evaluasi."),
+    (r"efisiensi|waktu proses|mempercepat", "impact",
+     "Perubahan proses belum mengukur manfaatnya.", "Minta pembanding dengan beban kerja setara."),
+)
+
+
+def objective(text, link):
+    for pattern, name, gap, test in LENSES:
+        match = re.search(pattern,text,re.I)
+        if match:
+            return dict(kind=name, anchor=match.group(),gap=gap,test=test)
+    gap = {"method":"Alasan memilih metode dibanding alternatif.",
+           "limits":"Batas penerapan hasil pada kondisi lain.",
+           "gap":"Kesesuaian indikator dengan klaim.",
+           "roles":"Batas tanggung jawab setiap komponen."}
+    return dict(kind=link["angle"],gap=gap.get(link["angle"],"Ketahanan di luar kondisi normal."),
+                test=link["task"])
+
+
+def brief(source, claim, link, report=""):
+    renderer = re.search("html2canvas|jspdf|pdf-lib",source.text,re.I)
+    if link["angle"] == "roles" and renderer:
+        pos = renderer.start()
+        claim = source.text[max(0,pos-65):pos+125]
+        goal = objective(renderer.group(),link)
+    else:
+        goal = objective(claim,link)
+    if goal["kind"] == "coverage" and re.search(r"user testing.{0,90}lisan",source.text,re.I):
+        goal = dict(kind="limits",anchor="user testing",
+                    gap="Tanggapan lisan belum mengukur keberhasilan tugas.",
+                    test="Minta indikator terukur untuk melengkapi tanggapan pengguna.")
+        pos = re.search("user testing",source.text,re.I).start()
+        claim = source.text[max(0,pos-55):pos+145]
+    elif goal["kind"] == "coverage" and re.search("kesimpulan",source.text[:80],re.I):
+        goal = dict(kind="limits",anchor="pengujian",gap="Kesimpulan hanya berlaku pada skenario yang diuji.",
+                    test="Minta satu skenario di luar pengujian yang bisa mengubah kesimpulan.")
+    # Keep only one connected passage and one relevant report excerpt.
+    result = dict(claim=claim,goal=goal)
+    if link.get("support") and (goal["kind"] in {"coverage","render"} or
+                                len(words(claim) & words(link["support"])) >= 2):
+        result["support"] = link["support"]
+    if report and words(report) & words(claim):
+        result["report"] = report[:180]
+    return result

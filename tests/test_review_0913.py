@@ -32,3 +32,10 @@ class Compare(unittest.TestCase):
                           ("rows",self.report["rows"]*2)]:
             with self.assertRaises(ValueError):
                 compare(self.report,self.report|{key:value})
+
+    def test_shared_failures_cannot_pass(self):
+        from review_0913 import failures
+        self.assertEqual(failures(compare(self.report,self.report)),[])
+        self.report["rows"][0]["status"]="timeout"
+        self.report["rows"].pop(3)
+        self.assertEqual(failures(compare(self.report,self.report)),["SER","SER/pair"])

@@ -41,6 +41,7 @@ jobs:
           python benchmark_0913.py ../previous.json
       - run: python review_0913.py previous.json current.json
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: synthetic-0913
           retention-days: 7

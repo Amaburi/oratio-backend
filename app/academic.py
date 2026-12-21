@@ -241,6 +241,12 @@ def opening_style(question):
 def sharpen(question, source, context):
     """Offer a more precise challenge only when its premises are traceable."""
     q = question.casefold()
+    if ("pengenalan emosi" in q and "pengenalan emosi" in source.text.casefold() and
+            re.search(r"menghasilkan kinerja yang berbeda|dua penyebab kegagalan|^apa dampak",q)):
+        other = next((p for p in context if p.slide!=source.slide and
+                      re.search(r"penutur.{0,60}latih.{0,60}uji",p.text,re.I)),None)
+        if other:
+            yield "Bagaimana Anda menguji apakah pengenalan emosi tetap andal pada penutur yang tidak ikut pelatihan?",other.slide
     if not re.match(r"^(apa dampak|apa risiko|bagaimana jika|bagaimana dampak|bagaimana anda membedakan dua penyebab)", q):
         return
     if re.search(r"\d+%|\bbukti\b|\bindikator\b", q):

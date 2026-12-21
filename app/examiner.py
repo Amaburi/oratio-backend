@@ -301,7 +301,7 @@ def deepens(old, new):
     shared = concepts(old) & concepts(new)
     delta = concepts(new) - concepts(old)
     return bool(shared and len(delta) >= 2 and re.search(
-        r"bukti|indikator|catatan|gagal|pembanding|perbedaan|skenario|alternatif|metrik|pengukuran|konsekuensi|\blog\b|batas|ukuran|dampak|risiko",
+        r"bukti|indikator|catatan|gagal|pembanding|perbedaan|membedakan|bias|skenario|alternatif|metrik|pengukuran|konsekuensi|\blog\b|batas|ukuran|dampak|risiko",
         " ".join(sorted(delta))))
 
 
@@ -423,8 +423,6 @@ def refine_openings(exam,accepted,followups,stats):
             accepted[index] = candidate
             followups.pop(src.id,None)
             stats.setdefault("refinements",[]).append(dict(source=src.id,support_slide=page))
-            if index==0:
-                stats["decision_origin"]="model_with_evidence"
             break
 
 
@@ -965,6 +963,17 @@ async def run_once(exam, stats, evidence, repair=False):
             accepted = list(winners.values())
             if fixed:
                 refine_openings(exam,accepted,followups,stats)
+                # If possible, start with a fully validated pair instead of waiting for another inference.
+                for index,option in enumerate(accepted):
+                    check = {"reserves":[]}
+                    prepare_selected(exam,[option],followups,check)
+                    if check["lead_ready"]:
+                        accepted.insert(0,accepted.pop(index))
+                        if index:
+                            stats["preferred_ready_pair"] = True
+                        break
+                if any(row["source"] == accepted[0].source for row in stats.get("refinements",[])):
+                    stats["decision_origin"]="model_with_evidence"
                 # Diversify the bank without discarding valid questions or changing the lead.
                 seen_styles = set()
                 first, repeated = [], []

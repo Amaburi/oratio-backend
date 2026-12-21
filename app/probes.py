@@ -8,7 +8,7 @@ RULES = (
      "Bukti apa dari {key} yang menunjukkan permintaan tanpa izin tidak mengubah data?",
      "Skenario batas apa yang belum terwakili dalam {key}?"),
     (r"pengenalan emosi|emosi suara",r"rekaman|penutur",
-     "Bagaimana Anda membedakan pengaruh identitas penutur dari pola emosi dalam {key}?",
+     "Eksperimen apa yang dapat membedakan pengaruh identitas penutur dari intonasi dalam {key}?",
      "Bagaimana Anda mengukur risiko bias {key} pada penutur baru?"),
     (r"survei|kuesioner",r"responden|sampel|partisipan",
      "Apa risiko bias jika responden yang tidak menyelesaikan {key} memiliki karakteristik berbeda?",

@@ -854,10 +854,23 @@ def method_guard(text):
         raise ValueError("method_instruction")
     if re.search(r"\b(?:membantah|menyangkal|membuktikan) bahwa\b", q):
         raise ValueError("loaded_premise")
+    if re.search(r"\bmembedakan (?:antara )?(.+?) (?:dari|dengan|dan) \1(?: yang (?:sebenarnya|sesungguhnya|asli|benar|palsu))?$", q):
+        raise ValueError("circular_comparison")
+    if re.search(r"\b(?:mengukur perancu|mendeteksi validitas|membedakan perbandingan|keterwakelan)\b",q):
+        raise ValueError("malformed_question")
     tokens = q.split()
     prompt = " ".join(re.findall(r"\w+", METHOD_PLAN.casefold()))
     if any(" ".join(tokens[i:i+5]) in prompt for i in range(len(tokens)-4)):
         raise ValueError("method_instruction")
+
+
+def method_delta(opening, probe):
+    # A new question word or request for "data" alone adds no evidence.
+    scaffolding = set("bukti indikator pembanding membedakan bisa dipakai digunakan diperlukan "
+                      "mengukur menguji membandingkan lain baru memvalidasi perlu diberikan "
+                      "dibutuhkan memberikan mendukung mengonfirmasi".split())
+    if not (concepts(probe) - concepts(opening) - scaffolding):
+        raise ValueError("no_new_evidence")
 
 
 def method_plan(selected, topics, schema):
@@ -883,11 +896,7 @@ followup meminta bukti baru dari pembanding. Jangan berasumsi bukti tersedia.
 Contoh gaya saja, jangan gunakan topiknya:
 Objek: berat paket. Fokus: ketelitian timbangan. Pembanding: beban standar.
 question: Bagaimana Anda mengukur berat paket jika timbangan bergeser dari titik nol?
-followup: Data pembanding apa dari beban standar yang bisa dipakai untuk memeriksa berat paket?
-Contoh lain:
-Objek: jarak tempuh. Fokus: presisi GPS. Pembanding: peta jalur.
-question: Bagaimana Anda menguji jarak tempuh ketika sinyal GPS terhalang?
-followup: Indikator apa yang membedakan jarak tempuh pada GPS dari jarak di peta jalur?
+followup: Bukti apa dari pengujian dengan beban standar yang bisa memvalidasi berat paket?
 Maksimal 20 kata per pertanyaan."""
 
 
@@ -1064,11 +1073,12 @@ async def run_once(exam, stats, evidence, repair=False):
                             material = " ".join(str(v) for v in data["topics"][i].values()).casefold()
                             generated = (item["question"] + " " + str(item.get("followup",""))).casefold()
                             if any(term in generated and term not in material for term in (
-                                    "berat paket", "timbangan", "beban standar", "jarak tempuh", "gps", "peta jalur")):
+                                    "berat paket", "timbangan", "beban standar")):
                                 raise ValueError("example_echo")
                             if isinstance(item.get("followup"), str):
                                 try:
                                     method_guard(item["followup"])
+                                    method_delta(item["question"],item["followup"])
                                 except ValueError as exc:
                                     rejection(stats, exc)
                                     item = dict(item, followup=None)

@@ -188,3 +188,15 @@ class Transfer(IsolatedAsyncioTestCase):
             self.assertFalse(stats["verbatim_pair"])
             for card in [lead.model_dump(),*stats["bank"],*stats["reserves"]]:
                 self.assertNotRegex(card["question"],"berat paket|timbangan")
+
+    def test_comparison_requires_distinct_sides(self):
+        with self.assertRaisesRegex(ValueError,"circular_comparison"):
+            ex.method_guard("Bagaimana Anda membedakan penghematan listrik dari penghematan listrik yang sebenarnya?")
+        ex.method_guard("Bagaimana Anda membedakan penghematan listrik dari dampak berkurangnya jam operasional?")
+        ex.method_guard("Bagaimana Anda membedakan suhu sebelum dan suhu sesudah perlakuan?")
+
+    def test_probe_needs_substantive_delta(self):
+        q="Bagaimana Anda menguji batas antarkategori kesalahan terjemahan?"
+        with self.assertRaisesRegex(ValueError,"no_new_evidence"):
+            ex.method_delta(q,"Data pembanding apa yang membedakan antarkategori kesalahan terjemahan?")
+        ex.method_delta(q,"Indikator apa yang mengukur kesepakatan penilai atas kesalahan terjemahan?")

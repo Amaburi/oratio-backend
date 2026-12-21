@@ -137,9 +137,54 @@ class Transfer(IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             ex.method_guard("Bagaimana Anda menguji kritis waktu tunggu penumpang?")
         for q in ["Bagaimana Anda menguji potensi bias atau membedakan pengaruh faktor lain dalam prosedur menghitung penghematan listrik?",
+                  "Data pembanding apa dari catatan asli yang diperlukan untuk mengoreksi penghematan listrik?",
                   "Bagaimana Anda menguji claim penghematan listrik?",
                   "Bagaimana Anda menguji sumber data atau indikator konkret untuk penelitian?",
                   "Bukti apa yang bisa membantah bahwa kedua penerjemah menggunakan pedoman yang berbeda?"]:
             with self.assertRaises(ValueError):
                 ex.method_guard(q)
         ex.method_guard("Bagaimana Anda mengukur konsistensi antarpenilai sebelum mereka berdiskusi?")
+
+    async def test_complete_model_pair_precedes_repaired_probe(self):
+        sources=[ex.Source(id=i,slide=i,text=t) for i,t in enumerate([
+            "Kekuatan sambungan kayu diukur dengan uji tarik.",
+            "Perubahan bentuk balok dipantau setelah pemanasan.",
+            "Retakan permukaan dihitung melalui pengamatan visual."],1)]
+        exam=ex.Exam(title="Struktur",adaptive=True,current=None,candidates=sources,
+            context_slides=sources,history=[],probe_allowed=False,more=False,manuscript="")
+        async def generate(exam,stats,system,data,schema,budget):
+            cards=[]
+            for t in data["topics"]:
+                obj=t["objek"]
+                if obj=="kekuatan sambungan kayu":
+                    q="Bagaimana Anda mengukur kekuatan sambungan kayu jika arah beban berubah?"
+                    probe=q
+                else:
+                    q=f"Bagaimana Anda menguji keandalan pengukuran {obj}?"
+                    probe=f"Indikator apa yang menunjukkan kesalahan sistematis pada {obj}?"
+                cards.append(dict(question=q,followup=probe))
+            return dict(cards=cards)
+        with patch.object(ex,"generate",side_effect=generate) as model:
+            stats={}
+            lead=await ex.decide(exam,stats)
+            self.assertIn(1,stats["method_probes"])
+            self.assertNotEqual(lead.source,1)
+            self.assertTrue(stats["verbatim_pair"])
+            self.assertEqual(stats["reserve_origins"]["1"],"rule")
+            model.assert_awaited_once()
+
+    async def test_example_leak_dropped_before_ranking(self):
+        sources=[ex.Source(id=i,slide=i,text=t) for i,t in enumerate(NEW["Energi"],1)]
+        exam=ex.Exam(title="Energi",adaptive=True,current=None,candidates=sources,
+            context_slides=sources,history=[],probe_allowed=False,more=False,manuscript="")
+        async def generate(exam,stats,system,data,schema,budget):
+            return dict(cards=[dict(question=f'Bagaimana Anda mengukur {t["objek"]} jika timbangan rusak?',
+                                    followup="Data pembanding apa yang mengoreksi berat paket?")
+                               for t in data["topics"]])
+        with patch.object(ex,"generate",side_effect=generate):
+            stats={}
+            lead=await ex.decide(exam,stats)
+            self.assertIn("example_echo",stats["rejections"])
+            self.assertFalse(stats["verbatim_pair"])
+            for card in [lead.model_dump(),*stats["bank"],*stats["reserves"]]:
+                self.assertNotRegex(card["question"],"berat paket|timbangan")

@@ -850,7 +850,7 @@ def scoped_report(src,sources,report):
 def method_guard(text):
     """Reject copied task directions and loaded rebuttals before selection."""
     q = " ".join(re.findall(r"\w+", text.casefold()))
-    if re.search(r"\b(?:claim|followup|question|frasa objek|label kolom|potensi bias atau membedakan|sumber data atau indikator konkret|menguji kritis|hubungkan fokus|ulangi nama objek)\b", q):
+    if re.search(r"\b(?:claim|followup|question|frasa objek|label kolom|potensi bias atau membedakan|sumber data atau indikator konkret|yang diperlukan untuk mengoreksi|menguji kritis|hubungkan fokus|ulangi nama objek)\b", q):
         raise ValueError("method_instruction")
     if re.search(r"\b(?:membantah|menyangkal|membuktikan) bahwa\b", q):
         raise ValueError("loaded_premise")
@@ -872,7 +872,7 @@ def method_plan(selected, topics, schema):
             k:topic[k] for k in ("support","report") if topic.get(k)}))
     props = schema["properties"]["cards"]["items"]["properties"]
     props["question"]["pattern"] = r"^(Bagaimana Anda menguji|Bagaimana Anda mengukur|Bagaimana Anda membedakan|Bagaimana Anda mendeteksi) [^?]+[?]$"
-    props["followup"]["pattern"] = r"^(Bukti apa|Indikator apa|Data pembanding apa) [^?]+[?]$"
+    props["followup"]["pattern"] = r"^(Bukti apa|Indikator apa|Data pembanding apa|Jika) [^?]+[?]$"
     return items
 
 
@@ -883,7 +883,11 @@ followup meminta bukti baru dari pembanding. Jangan berasumsi bukti tersedia.
 Contoh gaya saja, jangan gunakan topiknya:
 Objek: berat paket. Fokus: ketelitian timbangan. Pembanding: beban standar.
 question: Bagaimana Anda mengukur berat paket jika timbangan bergeser dari titik nol?
-followup: Data pembanding apa dari beban standar yang diperlukan untuk mengoreksi berat paket?
+followup: Jika berat paket diukur ulang, bukti apa dari beban standar yang bisa menguji hasilnya?
+Contoh lain:
+Objek: jarak tempuh. Fokus: presisi GPS. Pembanding: peta jalur.
+question: Bagaimana Anda menguji jarak tempuh ketika sinyal GPS terhalang?
+followup: Indikator apa yang menunjukkan selisih jarak tempuh terhadap peta jalur?
 Maksimal 20 kata per pertanyaan."""
 
 
@@ -1057,9 +1061,10 @@ async def run_once(exam, stats, evidence, repair=False):
                     if fixed:
                         if system == METHOD_PLAN:
                             method_guard(item["question"])
-                            sample = r"\b(?:berat paket|timbangan|beban standar)\b"
-                            if not re.search(sample, selected[i].text, re.I) and re.search(
-                                    sample, item["question"] + " " + str(item.get("followup","")), re.I):
+                            material = " ".join(str(v) for v in data["topics"][i].values()).casefold()
+                            generated = (item["question"] + " " + str(item.get("followup",""))).casefold()
+                            if any(term in generated and term not in material for term in (
+                                    "berat paket", "timbangan", "beban standar", "jarak tempuh", "gps", "peta jalur")):
                                 raise ValueError("example_echo")
                             if isinstance(item.get("followup"), str):
                                 try:

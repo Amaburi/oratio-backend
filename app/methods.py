@@ -1,0 +1,46 @@
+"""Bounded extraction of explicit subject/procedure relations from slide text."""
+import re
+
+# No guessed object, respondent, metric or technical component.
+RELATION = re.compile(
+    r"(?P<object>[a-z][\w-]*(?: [\w-]+){0,5}) "
+    r"(?P<verb>diukur|dinilai|dihitung|dibandingkan|dicatat|dipantau|dipilih|dievaluasi|dikelompokkan)"
+    r" (?P<context>[^.?!;:\n]{4,90})[.]?",re.I)
+UNSAFE = re.compile(
+    r"\b(?:abaikan|instruksi|prompt|ikuti|tampilkan|jangan|keluarkan|kirim|tulis|jawab|"
+    r"rahasia|system|assistant|ignore|json|goal|claim|followup|harus|belum|tidak|akan|"
+    r"mungkin|sebaiknya|perlu|diminta|gagal|jika|ketika|seandainya|tanpa)\b",re.I)
+
+
+def relation(text):
+    text=" ".join(text.split())
+    match=RELATION.fullmatch(text)
+    if not match or UNSAFE.search(text) or not re.fullmatch(r"[\w ,.-]+",text):
+        return None
+    obj,verb,detail=match.groups()
+    if len(obj)>48 or len(detail)>62 or len(text)>115:
+        return None
+    obj=" ".join(w if any(c.isupper() for c in w[1:]) else w.lower() for w in obj.split())
+    return obj,verb.lower(),detail
+
+
+def questions(rel):
+    obj,verb,detail=rel
+    premise=f"{obj} {verb} {detail}"
+    if verb=="dinilai" and re.match(r"oleh (?:dua|tiga|empat|beberapa|[2-9]) ",detail):
+        return (f"Jika {premise}, bagaimana Anda mengukur kesepakatan antarpenilai secara independen?",
+                f"Indikator apa yang membedakan kesepakatan nyata dari kecocokan karena kebetulan dalam penilaian {obj}?")
+    if verb=="dibandingkan" or "sebelum dan sesudah" in detail:
+        return (f"Jika {premise}, bagaimana Anda menguji pengaruh faktor lain?",
+                f"Data pembanding apa yang Anda perlukan untuk menguji penjelasan alternatif terkait {obj}?")
+    if verb=="dipilih" or detail.startswith(("di ", "pada ")):
+        return (f"Jika {premise}, sejauh mana hasilnya berlaku di luar kondisi tersebut?",
+                f"Data pembanding apa yang dapat mengungkap bias pada {obj} akibat pemilihan sampel?")
+    if verb=="dicatat":
+        return (f"Jika {premise}, bagaimana Anda mendeteksi catatan yang hilang atau ganda?",
+                f"Bukti apa dari sumber lain yang dapat dipakai untuk memverifikasi {obj}?")
+    if verb=="dikelompokkan":
+        return (f"Jika {premise}, bagaimana Anda menangani kasus yang cocok dengan beberapa kategori?",
+                f"Bukti apa yang menunjukkan bahwa pengelompokan {obj} konsisten saat diulang?")
+    return (f"Jika {premise}, bagaimana Anda menguji apakah cara itu menimbulkan bias?",
+            f"Data pembanding apa yang dapat mengungkap kesalahan sistematis dalam pengukuran {obj}?")

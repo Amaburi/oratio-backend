@@ -1,7 +1,7 @@
 """Select the next defensible question from locally retrieved slide evidence."""
 import asyncio
 from .rag import rank
-from . import academic, hybrid, probes
+from . import academic, hybrid, probes, methods
 import json
 from time import monotonic
 import re
@@ -822,6 +822,39 @@ async def attempt_turn(exam, stats):
         return await run_once(exam, stats, evidence, repair=True)
 
 
+def method_cards(exam, sources, accepted, followups, stats):
+    """Keep strong model pairs. Rebuild weak cards only from an explicit slide relation."""
+    by_source = {d.source:d for d in accepted}
+    rebuilt = []
+    for src in sources:
+        rel = methods.relation(src.text)
+        if not rel:
+            continue
+        prior = by_source.get(src.id)
+        question,probe = methods.questions(rel)
+        if prior and rel[0].casefold() in norm(prior.question) and academic.challenge(prior.question,src.text)>=4:
+            if prepare_probe(exam,prior,followups.get(src.id),{"reserves":[]}):
+                continue
+            if prepare_probe(exam,prior,probe,{"reserves":[]}):
+                followups[src.id] = probe
+                stats.setdefault("method_probes",[]).append(src.id)
+                continue
+        try:
+            opening=grounded(exam,Card(source=src.id,question=question))
+        except ValueError:
+            continue
+        if not prepare_probe(exam,opening,probe,{"reserves":[]}):
+            continue
+        if any(similar(card.question,question) for key,card in by_source.items() if key!=src.id):
+            continue
+        by_source[src.id] = opening
+        followups[src.id] = probe
+        rebuilt.append(src.id)
+    if rebuilt:
+        stats["method_sources"] = rebuilt
+    return list(by_source.values())
+
+
 async def run_once(exam, stats, evidence, repair=False):
     correction = ""
     if repair:
@@ -888,7 +921,7 @@ async def run_once(exam, stats, evidence, repair=False):
                 next(probes.options(src.text,src.text),None) for src in selected)
             if pair_first and not repair:
                 indices = sorted(range(len(topics)),key=lambda i:(
-                    bool(topics[i].get("report")),bool(topics[i].get("support")),
+                    bool(methods.relation(selected[i].text)),bool(topics[i].get("report")),bool(topics[i].get("support")),
                     bool(topics[i]["goal"].get("anchor"))),reverse=True)[:2]
                 selected,topics = [selected[i] for i in indices],[topics[i] for i in indices]
                 stats["pair_first"] = True
@@ -956,6 +989,29 @@ async def run_once(exam, stats, evidence, repair=False):
                         followups[d.source] = item.get("followup")
                 except ValueError as exc:
                     rejection(stats, exc)
+            if pair_first:
+                accepted = method_cards(exam,selected,accepted,followups,stats)
+            if fixed and not accepted and (repair or pair_first or monotonic()-start_plan>25):
+                selected = sources[:5]
+                accepted = method_cards(exam,selected,[],followups,stats)
+            if fixed and not accepted and (repair or monotonic()-start_plan>25):
+                # A previously reviewed rule can itself serve as an opening,
+                # but only when it has a separate, validated second turn.
+                for src in selected:
+                    for question in probes.options(src.text,src.text):
+                        try:
+                            candidate = grounded(exam,Card(source=src.id,question=question))
+                        except ValueError:
+                            continue
+                        check={"reserves":[]}
+                        prepare_selected(exam,[candidate],{},check)
+                        if check["lead_ready"]:
+                            accepted.append(candidate)
+                            stats["rule_opening"]=True
+                            stats["decision_origin"]="policy"
+                            break
+                    if accepted:
+                        break
             if not accepted:
                 raise ValueError("empty_plan")
             by_id = {s.id:s for s in selected}
@@ -968,7 +1024,9 @@ async def run_once(exam, stats, evidence, repair=False):
                             related_slide=link.get("slide"),linked_terms=academic.linked(d.question,source,link))
             def priority(d):
                 signals = score(d)
-                return signals["total"]+2*signals["linked_terms"]+(signals["challenge"] if fixed else 0)
+                preferred = pair_first and d.source not in stats.get("method_sources",[]) and bool(
+                    prepare_probe(exam,d,followups.get(d.source),{"reserves":[]}))
+                return (preferred, signals["total"]+2*signals["linked_terms"]+(signals["challenge"] if fixed else 0))
             accepted.sort(key=priority,reverse=True)
             winners, reserves = {}, {}
             for candidate in accepted:
@@ -1026,7 +1084,7 @@ async def run_once(exam, stats, evidence, repair=False):
                 except (TimeoutError,httpx.HTTPError,ValueError,KeyError,TypeError) as exc:
                     stats["lead_retry_error"]=type(exc).__name__
                 merge_generation(stats,extra_stats)
-            elif fixed and not stats["bank"] and len(selected)>1 and not repair and monotonic()-start_plan < 32:
+            elif fixed and not pair_first and not stats["bank"] and len(selected)>1 and not repair and monotonic()-start_plan < 32:
                 # One bounded refill during the opening only. Preserve a valid lead on failure.
                 lead = accepted[0]
                 target,brief = next((x,t) for x,t in zip(selected,topics) if x.id!=lead.source)
@@ -1052,6 +1110,11 @@ async def run_once(exam, stats, evidence, repair=False):
                 merge_generation(stats,refill)
             if fixed:
                 stats["lead_ready"] = any(c["source"]==accepted[0].source for c in stats["reserves"])
+                for sid in stats.get("method_sources",[])+stats.get("method_probes",[]):
+                    if str(sid) in stats["reserve_origins"]:
+                        stats["reserve_origins"][str(sid)]="rule"
+                if accepted[0].source in stats.get("method_sources",[]):
+                    stats["decision_origin"]="policy"
                 stats["lead_origin"] = stats["reserve_origins"].get(str(accepted[0].source))
             return accepted[0]
 

@@ -7,12 +7,12 @@ from benchmark_0913 import DECKS_13, summary
 from app.academic import opening_style
 
 
-def index(report):
+def index(report, decks=DECKS_13):
     rows = report["rows"]
     by_name = {r["case"]:r for r in rows}
     if len(by_name) != len(rows):
         raise ValueError("Duplicate case")
-    for name in DECKS_13:
+    for name in decks:
         if name not in by_name:
             raise ValueError("Missing opening")
         if (by_name[name]["status"]=="valid") != (name+"/pair" in by_name):
@@ -20,11 +20,11 @@ def index(report):
     return by_name
 
 
-def opening_review(rows):
+def opening_review(rows, decks=DECKS_13):
     # Evaluate both arms with identical labels. Variety does not imply relevance.
     result = {}
     for row in rows:
-        if row["case"] not in DECKS_13 or row["status"] != "valid":
+        if row["case"] not in decks or row["status"] != "valid":
             continue
         q = (row.get("decision") or {}).get("question")
         if q:
@@ -34,17 +34,17 @@ def opening_review(rows):
     return result
 
 
-def failures(delta):
-    # Require all three pairs even if both versions missed the same opening.
+def failures(delta, decks=DECKS_13):
+    # Require all pairs even if both versions missed the same opening.
     failed = {key for key, (_,status) in delta["outcomes"].items() if status!="valid"}
-    failed.update(name+"/pair" for name in DECKS_13 if name+"/pair" not in delta["outcomes"])
+    failed.update(name+"/pair" for name in decks if name+"/pair" not in delta["outcomes"])
     return sorted(failed)
 
 
-def compare(before, after):
+def compare(before, after, decks=DECKS_13):
     if not before.get("model") or before["model"] != after["model"]:
         raise ValueError("Model digest mismatch")
-    left, right = index(before), index(after)
+    left, right = index(before,decks), index(after,decks)
     controls = lambda data: {k for k in data if not k.endswith("/pair")}
     if controls(left) != controls(right):
         raise ValueError("Different controls")
@@ -58,13 +58,24 @@ def compare(before, after):
     return dict(previous=summary(before["rows"]),candidate=summary(after["rows"]),
                 regressions=[k for k,(a,b) in outcomes.items() if a=="valid" and b!="valid"],
                 improvements=[k for k,(a,b) in outcomes.items() if a!="valid" and b=="valid"],
-                opening_review=dict(previous=opening_review(before["rows"]),
-                                    candidate=opening_review(after["rows"])),
+                opening_review=dict(previous=opening_review(before["rows"],decks),
+                                    candidate=opening_review(after["rows"],decks)),
                 outcomes=outcomes)
 
 
 if __name__ == "__main__":
-    delta=compare(*(json.loads(Path(p).read_text()) for p in sys.argv[1:]))
+    import argparse
+    parser=argparse.ArgumentParser()
+    parser.add_argument("previous",type=Path)
+    parser.add_argument("candidate",type=Path)
+    parser.add_argument("--transfer",action="store_true")
+    args=parser.parse_args()
+    decks=DECKS_13
+    if args.transfer:
+        from benchmark_transfer import NEW
+        decks=NEW
+    delta=compare(json.loads(args.previous.read_text()),json.loads(args.candidate.read_text()),decks)
     print(json.dumps(delta,indent=2,ensure_ascii=False))
-    if failures(delta):
-        raise SystemExit("Failed synthetic trials: "+", ".join(failures(delta)))
+    failed=failures(delta,decks)
+    if failed:
+        raise SystemExit("Failed synthetic trials: "+", ".join(failed))

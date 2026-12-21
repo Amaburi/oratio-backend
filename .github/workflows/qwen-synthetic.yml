@@ -47,6 +47,8 @@ jobs:
           cd prior
           python benchmark_0913.py ../previous.json
       - run: python review_0913.py previous.json current.json
+      - run: python review_0913.py --transfer before.json transfer.json
+        if: always()
       - uses: actions/upload-artifact@v4
         if: always()
         with:

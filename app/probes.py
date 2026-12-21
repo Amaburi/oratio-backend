@@ -63,6 +63,8 @@ RULES = (
 
 
 def options(source, opening):
+    if re.search(r"macro f1",opening,re.I) and "penutur baru" in opening.lower() and "macro f1" in source.lower():
+        yield "Bukti apa yang membedakan perubahan Macro F1 akibat komposisi kelas dari pengaruh pergantian penutur?"
     for objects,cue,*prompts in RULES:
         if not re.search(cue,source,re.I):
             continue

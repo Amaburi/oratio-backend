@@ -32,7 +32,7 @@ jobs:
           curl -fsS http://127.0.0.1:11434/api/version || { docker logs local-qwen; exit 1; }
           curl --retry 2 --retry-all-errors -fSs http://127.0.0.1:11434/api/pull -d '{"model":"qwen2.5:3b","stream":false}'
           docker exec local-qwen ollama list
-      - name: Candidate
+      - name: Candidate with verified follow-up
         run: python benchmark_0913.py current.json
       - name: Previous
         run: |

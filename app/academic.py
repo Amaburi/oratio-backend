@@ -84,18 +84,12 @@ def linked(q,source,link):
 LENSES = (
     (r"pass rate|kasus uji lulus|statement coverage|coverage frontend", "coverage",
      "Kelulusan tes belum menentukan luas kode yang diuji.", "Uji risiko tersisa dengan membedakan lingkup tes dan cakupan kode."),
-    (r"macro[ -]?f1|recall|presisi|akurasi", "metric",
-     "Nilai agregat bisa menyembunyikan perbedaan antarkelompok.",
-     "Gali pembanding untuk mendeteksi kelemahan metrik pada kasus langka."),
-    (r"sensor|stasiun pengamatan", "sampling",
-     "Kehilangan data bisa bergantung pada kondisi pengamatan.",
-     "Uji bias jika pengamatan hilang pada kondisi ekstrem."),
     (r"penomoran|nomor unik|duplikasi nomor", "concurrency",
      "Keunikan pada satu permintaan belum menjamin keunikan saat bersamaan.", "Minta bukti jika dua permintaan bersamaan dan satu gagal."),
     (r"akses|kewenangan|otorisasi", "authorization",
      "Tampilan dibatasi belum membuktikan pembatasan di server.", "Minta hasil uji saat pengguna mencoba tindakan di luar perannya."),
     (r"approval|persetujuan|tahap wajib", "workflow",
-     "Urutan normal belum membuktikan tahap wajib tidak dapat dilewati.", "Gali bukti untuk mendeteksi perubahan isi sesudah persetujuan."),
+     "Urutan normal belum membuktikan tahap wajib tidak dapat dilewati.", "Uji akibat jika persetujuan terlambat atau ditolak."),
     (r"html2canvas|jspdf|pdf-lib|pdf generation", "render",
      "Tampilan benar belum menjamin berkas sesuai.", "Uji cara membedakan gangguan tampilan dari kegagalan ekspor PDF."),
     (r"excel|impor|formulir", "input",
@@ -242,3 +236,38 @@ def opening_style(question):
     if re.search(r"\b(?:batas|generalisasi|di luar|bias|berbeda)\b", q):
         return "limits"
     return "other"
+
+
+def sharpen(question, source, context):
+    """Offer a more precise challenge only when its premises are traceable."""
+    q = question.casefold()
+    if not re.match(r"^(apa dampak|apa risiko|bagaimana jika|bagaimana dampak|bagaimana anda membedakan dua penyebab)", q):
+        return
+    if re.search(r"\d+%|\bbukti\b|\bindikator\b", q):
+        return
+    text = source.text.casefold()
+    pages = [s for s in context if s.slide != source.slide]
+    def corroboration(pattern):
+        return next((p for p in pages if re.search(pattern,p.text,re.I)),None)
+    metric = re.search(r"\b(?:macro f1|akurasi|presisi|recall)\b",question,re.I)
+    if metric and metric.group().lower() in text and re.search(r"\bkelas\b",text):
+        name = metric.group()
+        other = corroboration(r"penutur|pembicara")
+        if other and "emosi" in text:
+            yield f"Jika {name} membaik, bagaimana Anda memeriksa apakah satu kelas emosi justru memburuk pada penutur baru?",other.slide
+        yield f"Jika {name} tetap sama, bagaimana Anda mendeteksi perubahan kinerja yang berlawanan antarkelas?",source.slide
+    sample = re.search(r"\b(?:survei|kuesioner)\b",question,re.I)
+    if sample and sample.group().lower() in text and re.search(r"sampel|responden|partisipan",text):
+        yield f"Bagaimana Anda mengukur bias {sample.group()} jika kelompok yang paling terdampak justru jarang merespons?",source.slide
+    if "biaya" in q and "biaya" in text and re.search(r"estimasi|proyeksi|perkiraan",text):
+        yield "Jika permintaan berubah, bagaimana Anda mengukur sensitivitas estimasi biaya terhadap asumsi awal?",source.slide
+    if "curah hujan" in text and "curah hujan" in q:
+        other = corroboration(r"curah hujan.{0,85}(rerata|rata-rata).{0,40}stasiun terdekat")
+        if other:
+            yield "Saat hujan ekstrem, bagaimana Anda menguji bias estimasi curah hujan dari rerata stasiun terdekat?",other.slide
+    if "persetujuan" in q and "persetujuan" in text and "jejak audit" in text:
+        yield "Jika isi dokumen berubah, bukti apa dalam jejak audit yang menghubungkan persetujuan dengan versi yang diperiksa?",source.slide
+    if "pengujian fungsional" in q and "pengujian fungsional" in text and "akses" in text:
+        yield "Dalam pengujian fungsional, bagaimana Anda membedakan penolakan akses di tampilan dari penolakan di server?",source.slide
+    if "penutur" in q and "penutur" in text and "latih" in text and "uji" in text:
+        yield "Bagaimana Anda mengisolasi pengaruh identitas penutur jika kalimat yang sama muncul di data latih dan data uji?",source.slide

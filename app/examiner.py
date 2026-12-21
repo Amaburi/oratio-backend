@@ -261,12 +261,10 @@ ask: beralih ke topik berikut. Jika sudah disiapkan, kosongkan question.
 finish: hanya jika tidak ada isu penting tersisa, kosongkan question."""
 
 
-def output_schema(actions=None, count=1, paired=False, critical=False):
+def output_schema(actions=None, count=1, paired=False):
     question = {"type": "string", "maxLength": 165}
     if actions is None or actions == ["probe"]:
         question["pattern"] = r"^(Bagaimana|Bukti apa|Mengapa|Risiko apa|Jika|Apa dampak|Apa risiko|Sejauh mana|Indikator apa) [^?]+[?]$"
-    if critical and actions is None:
-        question["pattern"] = r"^(Bagaimana Anda|Bukti apa|Indikator apa|Jika|Risiko apa|Sejauh mana|Mengapa) [^?]+[?]$"
     if actions is None:
         item = {"type": "object", "properties": {"question": question},
                 "required": ["question"], "additionalProperties": False}
@@ -404,6 +402,30 @@ def merge_generation(stats,refill):
         stats[key]=stats.get(key,0)+refill.get(key,0)
     if stats.get("eval_ms") and stats.get("eval_count"):
         stats["tokens_per_second"]=round(1000*stats["eval_count"]/stats["eval_ms"],2)
+
+
+def refine_openings(exam,accepted,followups,stats):
+    sources = {s.id:s for s in exam.candidates}
+    for index,original in enumerate(accepted):
+        src = sources[original.source]
+        for question,page in academic.sharpen(original.question,src,exam.context_slides):
+            try:
+                candidate = grounded(exam,Card(source=src.id,question=question))
+            except ValueError:
+                continue
+            if any(similar(question,d.question) for d in accepted if d.source!=src.id):
+                continue
+            # Do not trade a usable opening for a live inference dependency.
+            trial = {"reserves":[]}
+            prepare_selected(exam,[candidate],{},trial)
+            if not trial["lead_ready"]:
+                continue
+            accepted[index] = candidate
+            followups.pop(src.id,None)
+            stats.setdefault("refinements",[]).append(dict(source=src.id,support_slide=page))
+            if index==0:
+                stats["decision_origin"]="model_with_evidence"
+            break
 
 
 def prepare_selected(exam,accepted,followups,stats):
@@ -877,7 +899,7 @@ async def run_once(exam, stats, evidence, repair=False):
                     t["goal"].pop("gap",None)
             extra = 0 if repair or fixed else 1
             if fixed:
-                correction += " Satu kartu per topik dalam urutan yang sama. Variasikan pertanyaan. Minta cara membedakan dua penyebab, bukti terukur, atau batas kesimpulan. Jangan ulang isi claim. Untuk facts, jangan tulis angka."
+                correction += " Satu kartu per topik. Untuk facts, jangan tulis angka."
             elif extra:
                 correction += " Tambahkan satu alternatif dengan sudut berbeda."
             data["alternatives"] = extra
@@ -885,7 +907,7 @@ async def run_once(exam, stats, evidence, repair=False):
             if paired:
                 correction += " Untuk tiap question tulis followup singkat. Ulangi istilah objek, lalu minta bukti baru, indikator atau dampak jika gagal. Jangan menebak jawaban."
             result = await generate(exam, stats, PLAN + correction, data,
-                                    output_schema(count=len(selected)+extra,paired=paired,critical=fixed), 380 if fixed else 620)
+                                    output_schema(count=len(selected)+extra,paired=paired), 380 if fixed else 620)
             cards = result.get("cards") if isinstance(result, dict) else None
             if not isinstance(cards, list):
                 raise ValueError("invalid_plan")
@@ -942,6 +964,7 @@ async def run_once(exam, stats, evidence, repair=False):
             stats["reserves"] = list(reserves.values())
             accepted = list(winners.values())
             if fixed:
+                refine_openings(exam,accepted,followups,stats)
                 # Diversify the bank without discarding valid questions or changing the lead.
                 seen_styles = set()
                 first, repeated = [], []
@@ -984,7 +1007,7 @@ async def run_once(exam, stats, evidence, repair=False):
                 refill = {}
                 try:
                     result = await asyncio.wait_for(generate(exam,refill,PLAN+ " Satu kartu dengan followup yang meminta bukti baru. Jangan tulis angka.",
-                        {"topics":[brief]},output_schema(count=1,paired=True,critical=True),100),4)
+                        {"topics":[brief]},output_schema(count=1,paired=True),100),4)
                     text = clean_question(result["cards"][0]["question"])
                     card = slot_card(academic.attach_pair(text,brief.get("facts")),target,selected,brief)
                     candidate = grounded(exam,card)

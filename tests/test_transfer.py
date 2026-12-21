@@ -200,3 +200,26 @@ class Transfer(IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError,"no_new_evidence"):
             ex.method_delta(q,"Data pembanding apa yang membedakan antarkategori kesalahan terjemahan?")
         ex.method_delta(q,"Indikator apa yang mengukur kesepakatan penilai atas kesalahan terjemahan?")
+
+    async def test_isolated_recovery_keeps_validated_backup_on_failure(self):
+        src=ex.Source(id=1,slide=1,text="Durasi layanan diukur pada akhir pekan.")
+        exam=ex.Exam(title="Layanan",adaptive=True,current=None,candidates=[src],
+            context_slides=[src],history=[],probe_allowed=False,more=False,manuscript="")
+        lead=ex.Card(source=1,question="Bagaimana Anda mengukur durasi layanan jika antrean berubah?")
+        q="Data pembanding apa dari observasi di luar sampel awal yang dapat menguji durasi layanan?"
+        for reply,remaining,expected in [
+            (dict(action="probe",question=q),6,"accepted"),
+            (dict(action="probe",question=q),1,None),
+            (dict(action="probe",question=lead.question),6,"no_new_evidence"),
+            (dict(action="probe",question="Bukti apa yang memvalidasi durasi layanan melalui video?"),6,"missing_comparison"),
+            (None,6,"TimeoutError")]:
+            backups={1:"backup"}
+            raw={1:(lead.question,None)}
+            stats={"method_probes":[1]}
+            with patch.object(ex,"generate",return_value=reply,side_effect=None if reply else TimeoutError) as generate:
+                await ex.recover_method_probe(exam,lead,src,backups,raw,stats,remaining)
+                self.assertEqual(generate.await_count,int(remaining>=2))
+                self.assertEqual(stats.get("probe_recovery"),expected)
+                self.assertEqual(backups[1],q if expected=="accepted" else "backup")
+                self.assertEqual(raw[1][1],q if expected=="accepted" else None)
+                self.assertEqual(stats["method_probes"],[] if expected=="accepted" else [1])

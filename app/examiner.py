@@ -882,6 +882,16 @@ async def run_once(exam, stats, evidence, repair=False):
                     if pair and t["goal"]["kind"]=="coverage":
                         t["facts"] = pair
                         t["goal"]["test"] = "Mulai dengan Risiko apa. Maksimal 12 kata tentang pengujian yang terlewat."
+            # Without a matching probe rule, spend the same opening budget on
+            # fewer topics and generate both turns while the presenter speaks.
+            pair_first = fixed and len(selected) >= 3 and not any(
+                next(probes.options(src.text,src.text),None) for src in selected)
+            if pair_first and not repair:
+                indices = sorted(range(len(topics)),key=lambda i:(
+                    bool(topics[i].get("report")),bool(topics[i].get("support")),
+                    bool(topics[i]["goal"].get("anchor"))),reverse=True)[:2]
+                selected,topics = [selected[i] for i in indices],[topics[i] for i in indices]
+                stats["pair_first"] = True
             if repair:
                 best = max(range(len(topics)),key=lambda i: (
                     topics[i]["goal"]["kind"] == "coverage",
@@ -906,7 +916,9 @@ async def run_once(exam, stats, evidence, repair=False):
             elif extra:
                 correction += " Tambahkan satu alternatif dengan sudut berbeda."
             data["alternatives"] = extra
-            paired = fixed and len(selected)==1
+            paired = fixed and (len(selected)==1 or pair_first)
+            if pair_first:
+                correction += " Untuk tiap topik, uji satu bias atau penjelasan alternatif. Gunakan dua kata dari claim pada kedua pertanyaan."
             if paired:
                 correction += " Untuk tiap question tulis followup singkat. Ulangi istilah objek, lalu minta bukti baru, indikator atau dampak jika gagal. Jangan menebak jawaban."
             result = await generate(exam, stats, PLAN + correction, data,

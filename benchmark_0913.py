@@ -62,7 +62,7 @@ def summary(rows):
         rejected=sum(r["status"]=="rejected" for r in rows))
 
 
-async def main(output):
+async def main(output, decks=None, passages=None, controls=True):
     async with httpx.AsyncClient(base_url="http://127.0.0.1:11434",trust_env=False,timeout=90) as client:
         tag = next((m for m in (await client.get("/api/tags")).json()["models"]
                     if m["name"]==MODEL and not m.get("remote_host") and not m.get("remote_model")),None)
@@ -73,13 +73,13 @@ async def main(output):
         warm.raise_for_status()
     rows=[]
     with TemporaryDirectory() as d:
-        for name, texts in DECKS_13.items():
+        for name, texts in (DECKS_13 if decks is None else decks).items():
             path=Path(d)/(name+".pptx")
             make_deck(path,texts)
             sources=[ex.Source(**s) for s in extract(path)]
             exam=ex.Exam(title=name,adaptive=True,current=None,history=[],candidates=sources,
                 context_slides=sources,manuscript="",probe_allowed=False,more=False,
-                passages=[ex.Passage(page=1,text=PASSAGES[name])],retrieval="bm25")
+                passages=[ex.Passage(page=1,text=(PASSAGES if passages is None else passages)[name])],retrieval="bm25")
             lead,stats=await trial(exam,name,"ask",rows)
             if lead and lead.action=="ask":
                 exam.current=next(s for s in sources if s.id==lead.source)
@@ -89,6 +89,13 @@ async def main(output):
                 exam.probe_allowed=True
                 exam.history=[ex.Turn(source=lead.source,question=lead.question,answer="Menurut saya sudah pasti begitu.")]
                 await trial(exam,name+"/pair","probe",rows)
+    if controls:
+        await run_controls(rows)
+    print("SUMMARY",summary(rows),flush=True)
+    output.write_text(json.dumps(dict(model=tag["digest"],summary=summary(rows),rows=rows),ensure_ascii=False,indent=2))
+
+
+async def run_controls(rows):
     for name,exam,expected in transfer_controls():
         exam.context_slides=[exam.current,*exam.candidates]
         await trial(exam,name,expected,rows)
@@ -103,8 +110,6 @@ async def main(output):
             history=[ex.Turn(source=1,question="Bagaimana Anda mengukur latensi pada perangkat uji?",answer=answer)],
             manuscript="",probe_allowed=True,more=False)
         await trial(exam,name,"probe",rows)
-    print("SUMMARY",summary(rows),flush=True)
-    output.write_text(json.dumps(dict(model=tag["digest"],summary=summary(rows),rows=rows),ensure_ascii=False,indent=2))
 
 
 if __name__=="__main__":

@@ -15,7 +15,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: c3914e4d241e7b85065573bd575220f0b0489441
+          ref: 642db44aefaf19e1c4848b953f65560a28b6e636
           persist-credentials: false
           path: prior
       - uses: actions/setup-python@v5
@@ -32,6 +32,13 @@ jobs:
           curl -fsS http://127.0.0.1:11434/api/version || { docker logs local-qwen; exit 1; }
           curl --retry 2 --retry-all-errors -fSs http://127.0.0.1:11434/api/pull -d '{"model":"qwen2.5:3b","stream":false}'
           docker exec local-qwen ollama list
+      - name: Transfer candidate
+        run: python benchmark_transfer.py transfer.json
+      - name: Transfer previous
+        run: |
+          cp benchmark_0913.py benchmark_transfer.py prior/
+          cd prior
+          python benchmark_transfer.py ../before.json
       - name: Candidate with evidence checks
         run: python benchmark_0913.py current.json
       - name: Previous
@@ -48,3 +55,5 @@ jobs:
           path: |
             current.json
             previous.json
+            transfer.json
+            before.json

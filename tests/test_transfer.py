@@ -114,7 +114,7 @@ class Transfer(IsolatedAsyncioTestCase):
         self.assertIsNone(ex.method_plan([source],[dict(topic,facts=["x"])],schema))
         self.assertEqual(schema,ex.output_schema(count=1,paired=True))
         item,=ex.method_plan([source],[topic],schema)
-        self.assertEqual(item,dict(topic,claim=source.text,objek="durasi layanan"))
+        self.assertEqual(item,dict(topic,claim=source.text,objek="durasi layanan",fokus="keterwakilan sampel"))
 
     def test_action_match_alone_cannot_pass_delivery_check(self):
         from review_0913 import compare, failures
@@ -131,3 +131,12 @@ class Transfer(IsolatedAsyncioTestCase):
                        dict(stats=dict(probe["stats"],attempts=1))]:
             after=dict(report,rows=[plan,dict(probe,**change)])
             self.assertEqual(failures(compare(report,after,["A"]),["A"]),["A/pair"])
+
+    def test_reject_echo_and_loaded_rebuttal(self):
+        for q in ["Bagaimana Anda menguji potensi bias atau membedakan pengaruh faktor lain dalam prosedur menghitung penghematan listrik?",
+                  "Bagaimana Anda menguji claim penghematan listrik?",
+                  "Bagaimana Anda menguji sumber data atau indikator konkret untuk penelitian?",
+                  "Bukti apa yang bisa membantah bahwa kedua penerjemah menggunakan pedoman yang berbeda?"]:
+            with self.assertRaises(ValueError):
+                ex.method_guard(q)
+        ex.method_guard("Bagaimana Anda mengukur konsistensi antarpenilai sebelum mereka berdiskusi?")

@@ -847,6 +847,19 @@ def scoped_report(src,sources,report):
     return report
 
 
+def method_guard(text):
+    """Reject copied task directions and loaded rebuttals before selection."""
+    q = " ".join(re.findall(r"\w+", text.casefold()))
+    if re.search(r"\b(?:claim|followup|question|frasa objek|label kolom|potensi bias atau membedakan)\b", q):
+        raise ValueError("method_instruction")
+    if re.search(r"\b(?:membantah|menyangkal|membuktikan) bahwa\b", q):
+        raise ValueError("loaded_premise")
+    tokens = q.split()
+    prompt = " ".join(re.findall(r"\w+", METHOD_PLAN.casefold()))
+    if any(" ".join(tokens[i:i+5]) in prompt for i in range(len(tokens)-4)):
+        raise ValueError("method_instruction")
+
+
 def method_plan(selected, topics, schema):
     """Scope the task to the observed method, retaining retrieved evidence."""
     items = []
@@ -854,7 +867,7 @@ def method_plan(selected, topics, schema):
         rel = methods.relation(src.text)
         if not rel or topic.get("facts"):
             return None
-        items.append(dict(claim=src.text, objek=rel[0], **{
+        items.append(dict(claim=src.text, objek=rel[0], fokus=methods.focus(rel), **{
             k:topic[k] for k in ("support","report") if topic.get(k)}))
     props = schema["properties"]["cards"]["items"]["properties"]
     props["question"]["pattern"] = r"^(Bagaimana Anda|Jika|Sejauh mana) [^?]+[?]$"
@@ -863,10 +876,10 @@ def method_plan(selected, topics, schema):
 
 
 METHOD_PLAN = RULES + """
-Buat satu kartu per topik sesuai urutan. Sebut frasa objek persis di question dan followup.
-question: tanyakan bagaimana menguji potensi bias atau membedakan pengaruh faktor lain dalam prosedur pada claim.
-followup: gali bukti spesifik yang bisa membantah jawaban, dengan sudut baru. Hindari mengulang question.
-Pakai report atau support hanya bila relevan. Jangan menganggap hasil sudah diketahui."""
+Satu kartu per topik, urut. Kedua kalimat memuat nama objek secara utuh.
+question = uji kritis sesuai fokus, kaitkan dengan cara kerja di materi.
+followup = sumber data atau indikator konkret untuk pemeriksaan independen.
+Gunakan bahasa lisan. Maksimal 18 kata per kalimat. Tanpa praduga atau label kolom."""
 
 
 def method_cards(exam, sources, accepted, followups, stats):
@@ -1034,6 +1047,14 @@ async def run_once(exam, stats, evidence, repair=False):
                     if not isinstance(item, dict) or not isinstance(item.get("question"), str):
                         raise ValueError("question_format")
                     if fixed:
+                        if system == METHOD_PLAN:
+                            method_guard(item["question"])
+                            if isinstance(item.get("followup"), str):
+                                try:
+                                    method_guard(item["followup"])
+                                except ValueError as exc:
+                                    rejection(stats, exc)
+                                    item = dict(item, followup=None)
                         focus = topics[i]
                         question = academic.attach_pair(clean_question(item["question"]),focus.get("facts"))
                         card = slot_card(question,selected[i],sources[:5],focus)

@@ -47,3 +47,17 @@ def questions(rel):
                 f"Bukti apa yang menunjukkan bahwa pengelompokan {obj} konsisten saat diulang?")
     return (f"Jika {premise}, bagaimana Anda menguji apakah cara itu menimbulkan bias?",
             f"Data pembanding apa yang dapat mengungkap kesalahan sistematis dalam pengukuran {obj}?")
+
+
+def focus(rel):
+    """An analysis dimension, never an assertion about an outcome."""
+    _, verb, detail = rel
+    if "sebelum dan sesudah" in detail:
+        return "tren waktu"
+    if verb == "dinilai" and detail.startswith("oleh "):
+        return "konsistensi antarpenilai"
+    if detail.startswith(("di ", "pada ")) or verb == "dipilih":
+        return "keterwakilan sampel"
+    return {"dinilai": "validitas alat ukur", "dicatat": "kelengkapan catatan",
+            "dikelompokkan": "batas antarkategori", "dibandingkan": "faktor perancu",
+            "dihitung": "keandalan data masukan"}.get(verb, "kesalahan pengukuran")

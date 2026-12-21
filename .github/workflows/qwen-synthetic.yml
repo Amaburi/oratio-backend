@@ -1,0 +1,44 @@
+name: Qwen synthetic validation
+on:
+  push:
+    branches: [fix/planned-evidence]
+    paths: ['.github/workflows/qwen-synthetic.yml']
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 4c1949e44d3ecf854cb14d436471e017e9045587
+          persist-credentials: false
+          path: prior
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt python-pptx
+      - name: Start loopback-only Ollama
+        run: |
+          docker run -d --name local-qwen -p 127.0.0.1:11434:11434 ollama/ollama:latest
+          curl --retry 10 --retry-connrefused -fsS http://127.0.0.1:11434/api/version
+          curl -fsS http://127.0.0.1:11434/api/pull -d '{"model":"qwen2.5:3b","stream":false}'
+          docker exec local-qwen ollama list
+      - name: Candidate
+        run: python benchmark_0913.py current.json
+      - name: Previous
+        run: |
+          cp benchmark_0913.py prior/
+          cd prior
+          python benchmark_0913.py ../previous.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-0913
+          retention-days: 7
+          path: |
+            current.json
+            previous.json

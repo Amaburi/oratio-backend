@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
-from .examiner import Exam, decide, LOCAL
+from .examiner import Exam, decide, LOCAL, OllamaProtocolError
 
 RATE = 16000
 LIMIT = RATE * 2 * 120
@@ -96,6 +96,8 @@ def failure(error, start, stats):
         code, detail = 503, {404:"model_missing",401:"model_auth",403:"model_auth",429:"model_limit"}.get(status,"ollama_http")
     elif isinstance(error, httpx.ConnectError):
         code, detail = 503, "ollama_offline"
+    elif isinstance(error, OllamaProtocolError):
+        code, detail = 502, "ollama_protocol"
     elif isinstance(error, httpx.HTTPError):
         code, detail = 503, "ollama_transport"
     else:
@@ -109,6 +111,26 @@ async def installed(model=LOCAL):
         response = await client.get("http://127.0.0.1:11434/api/tags")
         response.raise_for_status()
         return any(m["name"] == model for m in response.json()["models"])
+
+
+async def while_connected(request, exam, stats):
+    """The body has been fully read. Stop outstanding model I/O on browser abort."""
+    async def disconnected():
+        while (await request.receive())["type"] != "http.disconnect":
+            await asyncio.sleep(0)
+
+    work = asyncio.create_task(decide(exam, stats))
+    watcher = asyncio.create_task(disconnected())
+    try:
+        done, _ = await asyncio.wait((work, watcher), return_when=asyncio.FIRST_COMPLETED)
+        if work in done:
+            return work.result()
+        watcher.result()
+        raise HTTPException(499, "client_disconnected")
+    finally:
+        for task in (watcher, work):
+            task.cancel()
+        await asyncio.gather(watcher, work, return_exceptions=True)
 
 
 def register(api, origins):
@@ -193,7 +215,7 @@ def register(api, origins):
             stats = {"attempts": 0}
             try:
                 budget = (5 if exam.adaptive else 17) if exam.history else 45
-                decision = await asyncio.wait_for(decide(exam,stats), budget)
+                decision = await asyncio.wait_for(while_connected(request, exam, stats), budget)
             except (TimeoutError, httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
                 return failure(exc, start, stats)
             return dict(**decision.model_dump(), **stats, llm_ms=round((perf_counter()-start)*1000))

@@ -385,6 +385,8 @@ def prepare_probe(exam, opening, text, stats):
 
 
 def merge_generation(stats,refill):
+    if refill.get("output_truncated"):
+        stats["refill_truncated"] = True
     if refill.get("inference_interrupted"):
         stats["refill_interrupted"]=True
     for key in ("attempts","input_chars","load_ms","prompt_eval_ms","eval_ms","inference_ms","prompt_eval_count","eval_count"):
@@ -614,6 +616,10 @@ def rejection(stats, exc):
     stats.setdefault("rejections", []).append(code.replace(" ", "_"))
 
 
+class OllamaProtocolError(httpx.HTTPError):
+    """Invalid transport envelope, distinct from a rejected generated question."""
+
+
 async def generate(exam, stats, system, data, schema, budget):
     if exam.cloud:
         raise ValueError("local_only")
@@ -639,9 +645,13 @@ async def generate(exam, stats, system, data, schema, budget):
     finally:
         stats["inference_ms"] = stats.get("inference_ms",0)+round(1000*(monotonic()-started))
     response.raise_for_status()
-    body = response.json()
-    if not isinstance(body,dict):
-        raise ValueError("invalid_json")
+    try:
+        body = response.json()
+        raw = body["message"]["content"]
+    except (ValueError, TypeError, KeyError):
+        raise OllamaProtocolError("ollama_protocol") from None
+    if not isinstance(raw, str) or body.get("done") is False:
+        raise OllamaProtocolError("ollama_protocol")
     for key in ("prompt_eval_count","eval_count"):
         if isinstance(body.get(key),int):
             stats[key]=stats.get(key,0)+body[key]
@@ -651,10 +661,13 @@ async def generate(exam, stats, system, data, schema, budget):
             stats[field] = stats.get(field, 0) + round(body[key]/1e6)
     if stats.get("eval_ms") and stats.get("eval_count"):
         stats["tokens_per_second"]=round(1000*stats["eval_count"]/stats["eval_ms"],2)
-    raw = body["message"]["content"]
-    if not isinstance(raw,str):
-        raise ValueError("invalid_json")
-    return json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw, flags=re.I))
+    if body.get("done_reason") == "length":
+        stats["output_truncated"] = True
+    try:
+        return json.loads(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw, flags=re.I))
+    except json.JSONDecodeError:
+        code = "output_truncated" if body.get("done_reason") == "length" else "invalid_json"
+        raise ValueError(code) from None
 
 
 def assess(exam, report=()):

@@ -947,6 +947,49 @@ def method_cards(exam, sources, accepted, followups, stats):
     return list(by_source.values())
 
 
+async def recover_method_probe(exam, lead, src, followups, raw_pairs, stats, remaining):
+    """One isolated planning call. Keep the validated backup unless all checks pass."""
+    if remaining < 2 or exam.history or exam.cloud:
+        return
+    rel = methods.relation(src.text)
+    if not rel or lead.question != raw_pairs.get(src.id,(None,))[0]:
+        return
+    extra = {}
+    data = dict(materi=src.text, pertanyaan=lead.question, objek=rel[0],
+                pembanding=methods.evidence_angle(rel))
+    schema = output_schema(["probe"])
+    schema["properties"]["question"]["pattern"] = r"^(Bukti apa|Indikator apa|Data pembanding apa) [^?]+[?]$"
+    try:
+        reply = await asyncio.wait_for(generate(exam,extra,RULES + """
+Ajukan satu pendalaman singkat, maksimal 18 kata. Sebut nama objek persis.
+Minta bukti independen dari pembanding untuk menguji jawaban. Jangan ulang pertanyaan atau menduga hasil.""",
+            data,schema,90), min(7,remaining))
+        if not isinstance(reply,dict) or reply.get("action") != "probe" or not isinstance(reply.get("question"),str):
+            raise ValueError("invalid_action")
+        q = reply["question"]
+        method_guard(q)
+        method_delta(lead.question,q)
+        if rel[0].casefold() not in norm(q) or q != clean_question(q):
+            raise ValueError("missing_anchor")
+        if not ((concepts(data["pembanding"]) - concepts(lead.question)) & concepts(q)):
+            raise ValueError("missing_comparison")
+        check = {"reserves":[]}
+        if not prepare_probe(exam,lead,q,check):
+            raise ValueError("invalid_probe")
+        followups[src.id] = q
+        raw_pairs[src.id] = (lead.question,q)
+        stats["method_probes"].remove(src.id)
+        stats["probe_recovery"] = "accepted"
+    except (TimeoutError,httpx.HTTPError,ValueError,KeyError,TypeError) as exc:
+        stats["probe_recovery"] = str(exc) if type(exc) is ValueError and str(exc) in {
+            "invalid_action","method_instruction","missing_anchor","missing_comparison",
+            "circular_comparison","loaded_premise","invalid_probe","no_new_evidence",
+            "malformed_question"} else type(exc).__name__
+    finally:
+        stats["probe_recovery_ms"] = extra.get("inference_ms",0)
+        merge_generation(stats,extra)
+
+
 async def run_once(exam, stats, evidence, repair=False):
     correction = ""
     if repair:
@@ -1131,6 +1174,10 @@ async def run_once(exam, stats, evidence, repair=False):
                     prepare_probe(exam,d,followups.get(d.source),{"reserves":[]}))
                 return (preferred and d.source not in stats.get("method_probes",[]), preferred, signals["total"]+2*signals["linked_terms"]+(signals["challenge"] if fixed else 0))
             accepted.sort(key=priority,reverse=True)
+            if (system == METHOD_PLAN and accepted[0].source in stats.get("method_probes",[])
+                    and stats.get("attempts") == 1):
+                await recover_method_probe(exam,accepted[0],by_id[accepted[0].source],
+                    followups,raw_pairs,stats,32-(monotonic()-start_plan))
             winners, reserves = {}, {}
             for candidate in accepted:
                 winner = winners.setdefault(candidate.source,candidate)

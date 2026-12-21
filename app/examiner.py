@@ -1174,7 +1174,8 @@ async def run_once(exam, stats, evidence, repair=False):
                     prepare_probe(exam,d,followups.get(d.source),{"reserves":[]}))
                 return (preferred and d.source not in stats.get("method_probes",[]), preferred, signals["total"]+2*signals["linked_terms"]+(signals["challenge"] if fixed else 0))
             accepted.sort(key=priority,reverse=True)
-            if (system == METHOD_PLAN and accepted[0].source in stats.get("method_probes",[])
+            if (stats.get("_benchmark_recovery") is True and system == METHOD_PLAN
+                    and accepted[0].source in stats.get("method_probes",[])
                     and stats.get("attempts") == 1):
                 await recover_method_probe(exam,accepted[0],by_id[accepted[0].source],
                     followups,raw_pairs,stats,32-(monotonic()-start_plan))

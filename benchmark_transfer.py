@@ -43,6 +43,8 @@ if __name__=="__main__":
     original_generate = bench.ex.generate
 
     async def trace_synthetic(exam, stats, system, data, schema, budget):
+        if "--experiment-recovery" in sys.argv[2:]:
+            stats["_benchmark_recovery"] = True
         result = await original_generate(exam, stats, system, data, schema, budget)
         if not exam.history and isinstance(result,dict):
             print("SYNTHETIC_CARDS",exam.title,str(result.get("cards"))[:900],flush=True)

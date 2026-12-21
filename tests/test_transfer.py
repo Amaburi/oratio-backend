@@ -223,3 +223,19 @@ class Transfer(IsolatedAsyncioTestCase):
                 self.assertEqual(backups[1],q if expected=="accepted" else "backup")
                 self.assertEqual(raw[1][1],q if expected=="accepted" else None)
                 self.assertEqual(stats["method_probes"],[] if expected=="accepted" else [1])
+
+    async def test_normal_planning_never_spends_recovery_budget(self):
+        sources=[ex.Source(id=i,slide=i,text=t) for i,t in enumerate(NEW["Energi"],1)]
+        exam=ex.Exam(title="Energi",adaptive=True,current=None,candidates=sources,
+            context_slides=sources,history=[],probe_allowed=False,more=False,manuscript="")
+        async def generate(exam,stats,system,data,schema,budget):
+            stats.update(attempts=1,decision_origin="model")
+            return dict(cards=[dict(question=f'Bagaimana Anda mengukur {t["objek"]} jika jam operasional berubah?',
+                                    followup="Bukti apa?") for t in data["topics"]])
+        with patch.object(ex,"generate",side_effect=generate) as model, patch.object(ex,"recover_method_probe") as retry:
+            stats={}
+            await ex.decide(exam,stats)
+            self.assertTrue(stats["method_probes"])
+            self.assertTrue(stats["lead_ready"])
+            retry.assert_not_awaited()
+            model.assert_awaited_once()

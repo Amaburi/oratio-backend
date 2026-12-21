@@ -46,6 +46,9 @@ async def trial(exam, label, expected, rows):
     rows.append(row)
     print("TRIAL",label,status,row["ms"],stats.get("decision_origin"),stats.get("policy_reason"),
           stats.get("rejections"),row["decision"],flush=True)
+    if not exam.history:
+        print("ORIGIN",label,stats.get("verbatim_opening"),stats.get("verbatim_pair"),
+              stats.get("method_rejections"),flush=True)
     return decision,stats
 
 
@@ -53,7 +56,10 @@ def summary(rows):
     live = [r for r in rows if r["live"]]
     plans = [r for r in rows if not r["live"]]
     times = sorted(r["ms"] for r in live)
-    return dict(plans=len(plans), openings=sum(r["status"]=="valid" for r in plans),
+    return dict(plans=len(plans),
+        traced=sum("verbatim_opening" in r.get("stats",{}) for r in plans),
+        verbatim_openings=sum(bool(r.get("stats",{}).get("verbatim_opening")) for r in plans),
+        verbatim_pairs=sum(bool(r.get("stats",{}).get("verbatim_pair")) for r in plans), openings=sum(r["status"]=="valid" for r in plans),
         pairs=sum(r["case"].endswith("/pair") and r["status"]=="valid" for r in live),
         turns=len(live), correct_actions=sum(r["status"]=="valid" for r in live),
         correct_under_3s=sum(r["status"]=="valid" and r["ms"]<=3000 for r in live),

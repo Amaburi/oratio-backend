@@ -847,6 +847,28 @@ def scoped_report(src,sources,report):
     return report
 
 
+def method_plan(selected, topics, schema):
+    """Scope the task to the observed method, retaining retrieved evidence."""
+    items = []
+    for src, topic in zip(selected, topics):
+        rel = methods.relation(src.text)
+        if not rel or topic.get("facts"):
+            return None
+        items.append(dict(claim=src.text, objek=rel[0], **{
+            k:topic[k] for k in ("support","report") if topic.get(k)}))
+    props = schema["properties"]["cards"]["items"]["properties"]
+    props["question"]["pattern"] = r"^(Bagaimana Anda|Jika|Sejauh mana) [^?]+[?]$"
+    props["followup"]["pattern"] = r"^(Bukti apa|Indikator apa|Data pembanding apa) [^?]+[?]$"
+    return items
+
+
+METHOD_PLAN = RULES + """
+Buat satu kartu per topik sesuai urutan. Sebut frasa objek persis di question dan followup.
+question: tanyakan bagaimana menguji potensi bias atau membedakan pengaruh faktor lain dalam prosedur pada claim.
+followup: gali bukti spesifik yang bisa membantah jawaban, dengan sudut baru. Hindari mengulang question.
+Pakai report atau support hanya bila relevan. Jangan menganggap hasil sudah diketahui."""
+
+
 def method_cards(exam, sources, accepted, followups, stats):
     """Keep strong model pairs. Rebuild weak cards only from an explicit slide relation."""
     by_source = {d.source:d for d in accepted}
@@ -857,15 +879,24 @@ def method_cards(exam, sources, accepted, followups, stats):
             continue
         prior = by_source.get(src.id)
         question,probe = methods.questions(rel)
-        if (prior and rel[0].casefold() in norm(prior.question)
-                and not re.search(r"\b(?:kegagalan|gagal|tidak mencakup)\b",norm(prior.question))
-                and academic.challenge(prior.question,src.text)>=4):
+        if not prior:
+            reason = "no_accepted_card"
+        elif rel[0].casefold() not in norm(prior.question):
+            reason = "object_missing"
+        elif re.search(r"\b(?:kegagalan|gagal|tidak mencakup)\b",norm(prior.question)):
+            reason = "failure_assumption"
+        elif academic.challenge(prior.question,src.text)<4:
+            reason = "weak_challenge"
+        else:
             if prepare_probe(exam,prior,followups.get(src.id),{"reserves":[]}):
                 continue
+            reason = "invalid_probe"
+            stats.setdefault("method_rejections",{})[str(src.id)] = reason
             if prepare_probe(exam,prior,probe,{"reserves":[]}):
                 followups[src.id] = probe
                 stats.setdefault("method_probes",[]).append(src.id)
                 continue
+        stats.setdefault("method_rejections",{})[str(src.id)] = reason
         try:
             opening=grounded(exam,Card(source=src.id,question=question))
         except ValueError:
@@ -983,8 +1014,15 @@ async def run_once(exam, stats, evidence, repair=False):
                 correction += " Untuk tiap topik, uji satu bias atau penjelasan alternatif. Gunakan dua kata dari claim pada kedua pertanyaan."
             if paired:
                 correction += " Untuk tiap question tulis followup singkat. Ulangi istilah objek, lalu minta bukti baru, indikator atau dampak jika gagal. Jangan menebak jawaban."
-            result = await generate(exam, stats, PLAN + correction, data,
-                                    output_schema(count=len(selected)+extra,paired=paired), 380 if fixed else 620)
+            schema = output_schema(count=len(selected)+extra,paired=paired)
+            system = PLAN + correction
+            if pair_first and not repair:
+                items = method_plan(selected, topics, schema)
+                if items:
+                    data["topics"] = items
+                    system = METHOD_PLAN
+            result = await generate(exam, stats, system, data, schema, 380 if fixed else 620)
+            raw_pairs = {}
             cards = result.get("cards") if isinstance(result, dict) else None
             if not isinstance(cards, list):
                 raise ValueError("invalid_plan")
@@ -1016,6 +1054,7 @@ async def run_once(exam, stats, evidence, repair=False):
                     accepted.append(d)
                     if fixed:
                         followups[d.source] = item.get("followup")
+                        raw_pairs[d.source] = (item["question"], item.get("followup"))
                 except ValueError as exc:
                     rejection(stats, exc)
             if pair_first:
@@ -1146,6 +1185,13 @@ async def run_once(exam, stats, evidence, repair=False):
                 if accepted[0].source in stats.get("method_sources",[]):
                     stats["decision_origin"]="policy"
                 stats["lead_origin"] = stats["reserve_origins"].get(str(accepted[0].source))
+                lead = accepted[0]
+                raw_q, raw_probe = raw_pairs.get(lead.source, (None, None))
+                stats["verbatim_opening"] = (lead.question == raw_q and
+                    stats.get("decision_origin", "model") == "model")
+                stats["verbatim_pair"] = (stats["verbatim_opening"] and stats["lead_origin"] == "model"
+                    and any(c["source"] == lead.source and c["question"] == raw_probe
+                            for c in stats["reserves"]))
             return accepted[0]
 
         turn = exam.history[-1]

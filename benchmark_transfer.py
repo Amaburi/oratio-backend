@@ -39,4 +39,14 @@ NOTES = {
 
 
 if __name__=="__main__":
+    # This entrypoint accepts only the synthetic fixtures above, never uploaded decks.
+    original_generate = bench.ex.generate
+
+    async def trace_synthetic(exam, stats, system, data, schema, budget):
+        result = await original_generate(exam, stats, system, data, schema, budget)
+        if not exam.history and isinstance(result,dict):
+            print("SYNTHETIC_CARDS",exam.title,str(result.get("cards"))[:900],flush=True)
+        return result
+
+    bench.ex.generate = trace_synthetic
     asyncio.run(bench.main(Path(sys.argv[1]),decks=NEW,passages=NOTES,controls=False))

@@ -872,7 +872,7 @@ def method_plan(selected, topics, schema):
             k:topic[k] for k in ("support","report") if topic.get(k)}))
     props = schema["properties"]["cards"]["items"]["properties"]
     props["question"]["pattern"] = r"^(Bagaimana Anda menguji|Bagaimana Anda mengukur|Bagaimana Anda membedakan|Bagaimana Anda mendeteksi) [^?]+[?]$"
-    props["followup"]["pattern"] = r"^(Bukti apa|Indikator apa|Data pembanding apa|Jika) [^?]+[?]$"
+    props["followup"]["pattern"] = r"^(Bukti apa|Indikator apa|Data pembanding apa) [^?]+[?]$"
     return items
 
 
@@ -883,11 +883,11 @@ followup meminta bukti baru dari pembanding. Jangan berasumsi bukti tersedia.
 Contoh gaya saja, jangan gunakan topiknya:
 Objek: berat paket. Fokus: ketelitian timbangan. Pembanding: beban standar.
 question: Bagaimana Anda mengukur berat paket jika timbangan bergeser dari titik nol?
-followup: Jika berat paket diukur ulang, bukti apa dari beban standar yang bisa menguji hasilnya?
+followup: Data pembanding apa dari beban standar yang bisa dipakai untuk memeriksa berat paket?
 Contoh lain:
 Objek: jarak tempuh. Fokus: presisi GPS. Pembanding: peta jalur.
 question: Bagaimana Anda menguji jarak tempuh ketika sinyal GPS terhalang?
-followup: Indikator apa yang menunjukkan selisih jarak tempuh terhadap peta jalur?
+followup: Indikator apa yang membedakan jarak tempuh pada GPS dari jarak di peta jalur?
 Maksimal 20 kata per pertanyaan."""
 
 

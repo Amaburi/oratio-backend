@@ -24,9 +24,13 @@ jobs:
       - run: python -m pip install -r requirements.txt python-pptx
       - name: Start loopback-only Ollama
         run: |
-          docker run -d --name local-qwen -p 127.0.0.1:11434:11434 ollama/ollama:latest
-          curl --retry 10 --retry-connrefused -fsS http://127.0.0.1:11434/api/version
-          curl -fsS http://127.0.0.1:11434/api/pull -d '{"model":"qwen2.5:3b","stream":false}'
+          docker run -d --name local-qwen -p 127.0.0.1:11434:11434 ollama/ollama@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d
+          for attempt in {1..30}; do
+            if curl -fsS http://127.0.0.1:11434/api/version; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:11434/api/version || { docker logs local-qwen; exit 1; }
+          curl --retry 2 --retry-all-errors -fSs http://127.0.0.1:11434/api/pull -d '{"model":"qwen2.5:3b","stream":false}'
           docker exec local-qwen ollama list
       - name: Candidate
         run: python benchmark_0913.py current.json
@@ -35,6 +39,7 @@ jobs:
           cp benchmark_0913.py prior/
           cd prior
           python benchmark_0913.py ../previous.json
+      - run: python review_0913.py previous.json current.json
       - uses: actions/upload-artifact@v4
         with:
           name: synthetic-0913

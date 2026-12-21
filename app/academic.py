@@ -84,12 +84,18 @@ def linked(q,source,link):
 LENSES = (
     (r"pass rate|kasus uji lulus|statement coverage|coverage frontend", "coverage",
      "Kelulusan tes belum menentukan luas kode yang diuji.", "Uji risiko tersisa dengan membedakan lingkup tes dan cakupan kode."),
+    (r"macro[ -]?f1|recall|presisi|akurasi", "metric",
+     "Nilai agregat bisa menyembunyikan perbedaan antarkelompok.",
+     "Gali pembanding untuk mendeteksi kelemahan metrik pada kasus langka."),
+    (r"sensor|stasiun pengamatan", "sampling",
+     "Kehilangan data bisa bergantung pada kondisi pengamatan.",
+     "Uji bias jika pengamatan hilang pada kondisi ekstrem."),
     (r"penomoran|nomor unik|duplikasi nomor", "concurrency",
      "Keunikan pada satu permintaan belum menjamin keunikan saat bersamaan.", "Minta bukti jika dua permintaan bersamaan dan satu gagal."),
     (r"akses|kewenangan|otorisasi", "authorization",
      "Tampilan dibatasi belum membuktikan pembatasan di server.", "Minta hasil uji saat pengguna mencoba tindakan di luar perannya."),
     (r"approval|persetujuan|tahap wajib", "workflow",
-     "Urutan normal belum membuktikan tahap wajib tidak dapat dilewati.", "Uji akibat jika persetujuan terlambat atau ditolak."),
+     "Urutan normal belum membuktikan tahap wajib tidak dapat dilewati.", "Gali bukti untuk mendeteksi perubahan isi sesudah persetujuan."),
     (r"html2canvas|jspdf|pdf-lib|pdf generation", "render",
      "Tampilan benar belum menjamin berkas sesuai.", "Uji cara membedakan gangguan tampilan dari kegagalan ekspor PDF."),
     (r"excel|impor|formulir", "input",
@@ -206,3 +212,33 @@ def check_premise(q, source, link):
         prefix = re.split(r"[,;.!?]",q[:match.start()])[-1]
         if not re.search(r"\b(jika|bila|apabila|seandainya|andaikan|misalnya)\b",prefix):
             raise ValueError("unsupported_result")
+
+
+# Prefer questions asking for an observable test over restating the claim.
+# This is a ranking signal, never a grade for the student's research.
+def challenge(question, claim):
+    q = question.casefold()
+    contrast = bool(re.search(
+        r"\b(?:jika|bila|ketika|meski|tanpa|dibandingkan|dibanding|berbeda|alternatif|"
+        r"gagal|ditolak|terputus|terlambat|berubah|di luar|belum pernah)\b", q))
+    test = bool(re.search(
+        r"\b(?:bukti|indikator|tolok ukur|kriteria|menguji|memverifikasi|mengukur|mengisolasi|"
+        r"membedakan|mendeteksi|menelusuri|membuktikan|pembanding|mencegah)\b", q))
+    extra = words(q) - words(claim) - set(
+        "bagaimana anda saudara mengapa jika bila ketika dampak risiko apa saja bukti "
+        "indikator perlu apakah adanya apa terjadi digunakan menggunakan memastikan "
+        "untuk menguji mengukur dapat membuktikan seberapa terhadap".split())
+    return 2*int(contrast) + 3*int(test) + int(bool(extra)) - 3*int(not extra)
+
+
+def opening_style(question):
+    q = question.casefold()
+    if re.search(r"\b(?:membedakan|mengisolasi|dibandingkan|pembanding|alternatif)\b", q):
+        return "comparison"
+    if re.search(r"\b(?:bukti|indikator|kriteria|mengukur|menguji|mendeteksi|memverifikasi)\b", q):
+        return "verification"
+    if re.search(r"\b(?:gagal|ditolak|terputus|terlambat|kerusakan|duplikasi)\b", q):
+        return "failure"
+    if re.search(r"\b(?:batas|generalisasi|di luar|bias|berbeda)\b", q):
+        return "limits"
+    return "other"

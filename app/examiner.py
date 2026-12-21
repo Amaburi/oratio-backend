@@ -261,10 +261,12 @@ ask: beralih ke topik berikut. Jika sudah disiapkan, kosongkan question.
 finish: hanya jika tidak ada isu penting tersisa, kosongkan question."""
 
 
-def output_schema(actions=None, count=1, paired=False):
+def output_schema(actions=None, count=1, paired=False, critical=False):
     question = {"type": "string", "maxLength": 165}
     if actions is None or actions == ["probe"]:
         question["pattern"] = r"^(Bagaimana|Bukti apa|Mengapa|Risiko apa|Jika|Apa dampak|Apa risiko|Sejauh mana|Indikator apa) [^?]+[?]$"
+    if critical and actions is None:
+        question["pattern"] = r"^(Bagaimana Anda|Bukti apa|Indikator apa|Jika|Risiko apa|Sejauh mana|Mengapa) [^?]+[?]$"
     if actions is None:
         item = {"type": "object", "properties": {"question": question},
                 "required": ["question"], "additionalProperties": False}
@@ -875,7 +877,7 @@ async def run_once(exam, stats, evidence, repair=False):
                     t["goal"].pop("gap",None)
             extra = 0 if repair or fixed else 1
             if fixed:
-                correction += " Satu kartu per topik. Untuk facts, jangan tulis angka."
+                correction += " Satu kartu per topik dalam urutan yang sama. Variasikan pertanyaan. Minta cara membedakan dua penyebab, bukti terukur, atau batas kesimpulan. Jangan ulang isi claim. Untuk facts, jangan tulis angka."
             elif extra:
                 correction += " Tambahkan satu alternatif dengan sudut berbeda."
             data["alternatives"] = extra
@@ -883,7 +885,7 @@ async def run_once(exam, stats, evidence, repair=False):
             if paired:
                 correction += " Untuk tiap question tulis followup singkat. Ulangi istilah objek, lalu minta bukti baru, indikator atau dampak jika gagal. Jangan menebak jawaban."
             result = await generate(exam, stats, PLAN + correction, data,
-                                    output_schema(count=len(selected)+extra,paired=paired), 380 if fixed else 620)
+                                    output_schema(count=len(selected)+extra,paired=paired,critical=fixed), 380 if fixed else 620)
             cards = result.get("cards") if isinstance(result, dict) else None
             if not isinstance(cards, list):
                 raise ValueError("invalid_plan")
@@ -924,8 +926,13 @@ async def run_once(exam, stats, evidence, repair=False):
                 source = by_id[d.source]
                 link = academic.frame(exam,source)
                 return dict(**quality(d.question,source),angle=link["angle"],
+                            challenge=academic.challenge(d.question,source.text),
+                            style=academic.opening_style(d.question),
                             related_slide=link.get("slide"),linked_terms=academic.linked(d.question,source,link))
-            accepted.sort(key=lambda d:score(d)["total"]+2*score(d)["linked_terms"],reverse=True)
+            def priority(d):
+                signals = score(d)
+                return signals["total"]+2*signals["linked_terms"]+(signals["challenge"] if fixed else 0)
+            accepted.sort(key=priority,reverse=True)
             winners, reserves = {}, {}
             for candidate in accepted:
                 winner = winners.setdefault(candidate.source,candidate)
@@ -935,6 +942,14 @@ async def run_once(exam, stats, evidence, repair=False):
             stats["reserves"] = list(reserves.values())
             accepted = list(winners.values())
             if fixed:
+                # Diversify the bank without discarding valid questions or changing the lead.
+                seen_styles = set()
+                first, repeated = [], []
+                for d in accepted:
+                    style = academic.opening_style(d.question)
+                    (repeated if style in seen_styles else first).append(d)
+                    seen_styles.add(style)
+                accepted = first + repeated
                 prepare_selected(exam,accepted,followups,stats)
             stats["ranking"] = [dict(source=d.source,**score(d)) for d in accepted]
             stats["bank_size"] = len(accepted)
@@ -969,7 +984,7 @@ async def run_once(exam, stats, evidence, repair=False):
                 refill = {}
                 try:
                     result = await asyncio.wait_for(generate(exam,refill,PLAN+ " Satu kartu dengan followup yang meminta bukti baru. Jangan tulis angka.",
-                        {"topics":[brief]},output_schema(count=1,paired=True),100),4)
+                        {"topics":[brief]},output_schema(count=1,paired=True,critical=True),100),4)
                     text = clean_question(result["cards"][0]["question"])
                     card = slot_card(academic.attach_pair(text,brief.get("facts")),target,selected,brief)
                     candidate = grounded(exam,card)
@@ -1089,7 +1104,11 @@ Pilih probe. Pertahankan satu istilah anchors dan objek jawaban. Gali bukti baru
         ready = None
         if sources:
             actions.append("ask")
-            for source in sources:
+            prior_style = academic.opening_style(turn.question)
+            def repeats_style(source):
+                return not any(c.source == source.id and academic.opening_style(c.question) != prior_style
+                               for c in exam.prepared)
+            for source in (sorted(sources,key=repeats_style) if exam.context_slides else sources):
                 for card in exam.prepared:
                     if card.source != source.id:
                         continue

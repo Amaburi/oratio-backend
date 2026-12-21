@@ -93,3 +93,59 @@ def repeated_core(old,new):
             "menguji risiko dampak secara terjadi agar".split())
     a,b=core(old),core(new)
     return len(a)>=2 and len(b)>=2 and len(a&b)>=.8*max(len(a),len(b))
+
+
+def disputes_premise(answer):
+    return bool(re.search(
+        r"\b(?:bukan (?:begitu|itu|demikian|yang saya maksud)|"
+        r"(?:pertanyaan|premis|asumsi|anggapan)(?:nya| anda| bapak| itu| tersebut)? "
+        r"(?:keliru|salah|tidak (?:tepat|benar|sesuai))|"
+        r"(?:saya|kami) (?:tidak pernah|tidak) (?:menyatakan|mengatakan|mengklaim)|"
+        r"(?:izin|izinkan saya) (?:mengoreksi|meluruskan)|maksud saya bukan)\b",answer,re.I))
+
+
+# Only compare measurements with an explicit metric and unit. A delta is not a level.
+MEASURE = re.compile(
+    r"\b(macro[ -]?f1|akurasi|presisi|recall|latensi|waktu respons|statement coverage|"
+    r"branch coverage|cakupan kode|durasi|tingkat kesalahan)"
+    r"(?:\s+(?:sebesar|adalah|mencapai|sebenarnya|sekitar|tercatat|hanya|kami))*"
+    r"\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*(%|persen\b|ms\b|milidetik\b|detik\b|hz\b)", re.I)
+
+
+def measurements(text):
+    from decimal import Decimal
+    result = {}
+    text = text.lower()
+    for match in MEASURE.finditer(text):
+        prefix = re.split(r"[.!?;\n]", text[max(0,match.start()-80):match.start()])[-1]
+        if re.search(r"\b(?:target|sasaran|jika|bila|misalnya|ambang|batas|seandainya|andaikan)\b", prefix):
+            continue
+        name,value,unit = match.groups()
+        name = re.sub(r"macro[ -]?f1","macro f1",name)
+        number = Decimal(value.replace(",","."))
+        if unit=="detik":
+            number *= 1000
+        unit = {"detik":"ms","milidetik":"ms","persen":"%"}.get(unit,unit)
+        result.setdefault((name,unit),set()).add(number)
+    return result
+
+
+def different_measurement(answer,material):
+    actual=measurements(answer)
+    if not actual or re.search(r"\b(jika|bila|seandainya|target|misalnya|contohnya|andaikan)\b",answer,re.I):
+        return None
+    expected=measurements(material)
+    for k,values in actual.items():
+        if len(values)==1 and len(expected.get(k,()))==1 and values.isdisjoint(expected[k]):
+            return k[0]
+
+
+def shared_phrases(question,material):
+    """Use only reviewed noun phrases found verbatim in both texts."""
+    pattern = (r"\b(?:waktu respons|pemisahan penutur|hak akses|kontrol akses|nomor dokumen|"
+               r"pengujian otomatis|data uji|data latih|pengumpulan data|ukuran sampel|"
+               r"curah hujan|latensi|akurasi|presisi|penomoran|persetujuan|kuesioner|"
+               r"survei|biaya|anggaran|sensor|metode interpolasi|kelembapan tanah|"
+               r"macro f1|recall|pdf|huBERT|excel|mysql)\b")
+    return [m.group() for m in re.finditer(pattern,material,re.I)
+            if re.search(r"\b"+re.escape(m.group())+r"\b",question,re.I)]

@@ -208,7 +208,7 @@ def validate(exam, d):
     if d.action == "probe" and not keywords(q).intersection(keywords(exam.history[-1].answer)):
         last = exam.history[-1]
         anchors = keywords(last.question) & keywords(source.text) & keywords(q)
-        if not (exam.adaptive and needs_detail(last.answer) and anchors):
+        if not (exam.adaptive and (needs_detail(last.answer) or probes.disputes_premise(last.answer)) and anchors):
             raise ValueError("answer_mismatch")
     return d
 
@@ -341,6 +341,29 @@ def reserve_probe(exam, stats):
                      reserve_answer_hits=score[1],policy="probe",attempts=0,inference_ms=0)
         return result
     return None
+
+
+def clarify_conflict(exam,turn,stats):
+    """Ask what changed, without picking a side or inventing the correct value."""
+    if any(t.source==turn.source for t in exam.history[:-1]):
+        return None
+    metric = probes.different_measurement(turn.answer,exam.current.text)
+    if metric:
+        label = {"macro f1":"Macro F1"}.get(metric,metric)
+        question = f"Bukti apa yang dapat menjelaskan perbedaan angka {label} antara jawaban tadi dan materi presentasi?"
+    elif probes.disputes_premise(turn.answer):
+        phrases = probes.shared_phrases(turn.question,exam.current.text)
+        if not phrases:
+            return None
+        question = f"Terkait {phrases[0]}, bukti apa yang bisa membantu saya mengoreksi asumsi tadi?"
+    else:
+        return None
+    try:
+        result=grounded(exam,Card(source=turn.source,question=question),"probe")
+    except ValueError:
+        return None
+    stats.update(decision_origin="policy",clarification=True,attempts=0,inference_ms=0)
+    return result
 
 
 def prepare_probe(exam, opening, text, stats):
@@ -638,6 +661,10 @@ def assess(exam, report=()):
     """Flag evidence conflicts for clarification, not automatic grading."""
     last = exam.history[-1]
     answer = norm(last.answer)
+    if probes.disputes_premise(answer):
+        return "possible_conflict"
+    if probes.different_measurement(answer,exam.current.text+" "+" ".join(h["text"] for h in report)):
+        return "possible_conflict"
     claims = fragments(exam.current.text)
     claims += [part for hit in report for part in fragments(hit["text"])]
     claims += [t.answer for t in exam.history[:-1] if t.source == last.source]
@@ -649,10 +676,6 @@ def assess(exam, report=()):
             neg = r"\b(?:tidak|bukan|tanpa|belum)(?: harus| dapat| boleh| menggunakan)? " + re.escape(term) + r"\b"
             if bool(re.search(neg,norm(claim))) != bool(re.search(neg,answer)):
                 return "conflict"
-        for metric, value, unit in re.findall(r"\b(\w+)\s+(\d+(?:[.,]\d+)?)\s*(persen|ms|detik|hz|menit)\b",norm(claim).replace("%","persen")):
-            other = re.search(r"\b"+re.escape(metric)+r"\s+(\d+(?:[.,]\d+)?)\s*"+unit+r"\b",answer.replace("%","persen"))
-            if other and float(other[1].replace(",",".")) != float(value.replace(",",".")):
-                return "possible_conflict"
     if re.search(r"\b(selalu|semua|tidak pernah)\b.{1,180}\b(tetapi|namun|kecuali)\b",answer):
         return "possible_conflict"
     return "vague" if needs_detail(answer) else "unverified"
@@ -690,6 +713,10 @@ def dialogue_policy(exam, state, report, stats):
         return "advance", "depth_limit"
     if state in {"conflict","possible_conflict"}:
         return "probe", "conflict"
+    if state == "vague" and not overlap and not missing and not previous:
+        meaningful = words - set("sudah begitu pasti menurut otomatis tentu pokoknya sepertinya iya benar baik pak bu saja tahu kurang yakin bagus betul setuju".split())
+        if len(meaningful)>=2:
+            return "probe","off_topic"
     if state == "vague" or missing:
         return ("advance","already_clarified") if previous else ("probe","missing_evidence")
     if aligned and novel and mechanism and evidence and not missing:
@@ -952,6 +979,10 @@ async def run_once(exam, stats, evidence, repair=False):
             focus["report"] = evidence[turn.source]
         policy, reason = dialogue_policy(exam, state, evidence.get(turn.source,()), stats)
         stats.update(policy=policy, policy_reason=reason)
+        if policy=="probe" and reason=="conflict" and not exam.cloud and exam.context_slides:
+            clarification = clarify_conflict(exam,turn,stats)
+            if clarification:
+                return clarification
         if exam.reserves and not exam.cloud:
             prepared_probe = reserve_probe(exam,stats)
             if prepared_probe:
@@ -967,6 +998,8 @@ async def run_once(exam, stats, evidence, repair=False):
                 "off_topic": "Kembalikan pembahasan ke pertanyaan terakhir dengan satu uji konkret.",
                 "missing_evidence": "Minta satu bukti yang dapat diamati atau satu uji yang dapat mematahkan klaim.",
             }[reason]
+            if reason == "conflict" and probes.disputes_premise(turn.answer):
+                task = "Mahasiswa mengoreksi premis. Minta ia menunjukkan bagian yang perlu dikoreksi. Jangan mengulang asumsi sebagai fakta."
             if reason == "missing_evidence" and data["anchors"] and "report" in data:
                 anchors = set(data["anchors"])
                 data["report"] = [dict(page=hit["page"],text=hit["text"][:200]) for hit in data.get("report",[])

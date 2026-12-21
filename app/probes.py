@@ -114,7 +114,9 @@ MEASURE = re.compile(
 
 # A plan is not evidence that an experiment was performed.
 PROSPECTIVE = re.compile(
-    r"\b(?:akan (?:kami |saya |kita )?(?:diuji|uji|ukur|diukur|menguji|mengukur|menggunakan|membandingkan|melakukan|mencatat|menilai)|berencana|direncanakan|rencananya|merencanakan|ditargetkan|menargetkan|"
+    r"\b(?:akan (?:kami |saya |kita )?(?:diuji|uji|ukur|diukur|menguji|mengukur|"
+    r"menggunakan|membandingkan|melakukan|mencatat|menilai)|berencana|direncanakan|"
+    r"rencananya|merencanakan|ditargetkan|menargetkan|"
     r"target(?:nya)?|sasaran|diharapkan|belum (?:kami |saya |pernah )?(?:uji|diuji|"
     r"menguji|mengukur|diukur|melakukan pengujian|ada hasil|ada data))\b", re.I)
 OBSERVED = re.compile(
@@ -140,7 +142,8 @@ def measurements(text):
     result = {}
     text = text.lower()
     for match in MEASURE.finditer(text):
-        prefix = re.split(r"[.!?;\n]", text[max(0,match.start()-80):match.start()])[-1]
+        prefix = re.split(r"[!?;\n]|\.(?!\d)|\b(?:tetapi|namun|sedangkan|sementara)\b",
+                          text[max(0,match.start()-160):match.start()])[-1]
         if PROSPECTIVE.search(prefix) or re.search(r"\b(?:jika|bila|misalnya|contohnya|ambang|batas|seandainya|andaikan)\b", prefix):
             continue
         name,value,unit = match.groups()

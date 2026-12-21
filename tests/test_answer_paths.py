@@ -98,3 +98,9 @@ class Answers(IsolatedAsyncioTestCase):
             stats={}
             self.assertEqual((await ex.decide(live,stats)).action,"finish")
             self.assertEqual(stats["policy_reason"],"already_clarified")
+
+    def test_target_before_observed_measurement(self):
+        self.assertEqual(probes.different_measurement(
+            "Target latensi 250 ms, tetapi latensi 350 ms.", "Latensi 250 ms"),"latensi")
+        self.assertIsNone(probes.different_measurement(
+            "Target latensi 350 ms, namun latensi 250 ms.", "Latensi 250 ms"))

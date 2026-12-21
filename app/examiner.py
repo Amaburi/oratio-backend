@@ -714,6 +714,10 @@ def dialogue_policy(exam, state, report, stats):
     consequence = bool(re.search(r"\b(jika|apabila|sehingga|akibatnya|namun|meskipun|ketika)\b", answer))
     missing = bool(re.search(r"\b(belum (?:pernah )?(?:diuji|menguji|tahu|ada bukti)|"
                             r"tidak (?:tahu|yakin|ingat|pernah diuji|diuji)|belum melakukan pengujian)\b",answer))
+    pending = probes.plan_only(answer)
+    if pending:
+        evidence = False
+        stats["planned_only"] = True
     aligned = len(overlap) >= 2 or (len(overlap) == 1 and len(support) >= 2)
     novel = len(words - concepts(turn.question)) >= 3
     stats.update(topic_hits=len(overlap), report_hits=len(support), mechanism=mechanism,
@@ -730,6 +734,8 @@ def dialogue_policy(exam, state, report, stats):
         meaningful = words - set("sudah begitu pasti menurut otomatis tentu pokoknya sepertinya iya benar baik pak bu saja tahu kurang yakin bagus betul setuju".split())
         if len(meaningful)>=2:
             return "probe","off_topic"
+    if pending and overlap:
+        return ("advance","already_clarified") if previous else ("probe","missing_evidence")
     if state == "vague" or missing:
         return ("advance","already_clarified") if previous else ("probe","missing_evidence")
     if aligned and novel and mechanism and evidence and not missing:
@@ -996,7 +1002,20 @@ async def run_once(exam, stats, evidence, repair=False):
             clarification = clarify_conflict(exam,turn,stats)
             if clarification:
                 return clarification
-        if exam.reserves and not exam.cloud:
+        if (policy == "probe" and reason == "missing_evidence" and stats.get("planned_only")
+                and not exam.cloud and exam.context_slides):
+            shared = probes.shared_phrases(turn.question, exam.current.text)
+            for phrase in shared:
+                if norm(phrase) not in norm(turn.answer):
+                    continue
+                question = f"Terkait {phrase}, kriteria apa yang akan Anda gunakan untuk menentukan apakah pengujian berhasil?"
+                try:
+                    planned = grounded(exam, Card(source=turn.source, question=question), "probe")
+                except ValueError:
+                    continue
+                stats.update(decision_origin="policy", attempts=0, inference_ms=0)
+                return planned
+        if exam.reserves and not exam.cloud and not stats.get("planned_only"):
             prepared_probe = reserve_probe(exam,stats)
             if prepared_probe:
                 return prepared_probe
@@ -1011,6 +1030,8 @@ async def run_once(exam, stats, evidence, repair=False):
                 "off_topic": "Kembalikan pembahasan ke pertanyaan terakhir dengan satu uji konkret.",
                 "missing_evidence": "Minta satu bukti yang dapat diamati atau satu uji yang dapat mematahkan klaim.",
             }[reason]
+            if reason == "missing_evidence" and stats.get("planned_only"):
+                task = "Pengujian masih berupa rencana. Tanyakan kriteria keberhasilan yang akan dipakai tanpa mengasumsikan hasil."
             if reason == "conflict" and probes.disputes_premise(turn.answer):
                 task = "Mahasiswa mengoreksi premis. Minta ia menunjukkan bagian yang perlu dikoreksi. Jangan mengulang asumsi sebagai fakta."
             if reason == "missing_evidence" and data["anchors"] and "report" in data:

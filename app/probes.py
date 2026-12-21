@@ -112,13 +112,36 @@ MEASURE = re.compile(
     r"\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*(%|persen\b|ms\b|milidetik\b|detik\b|hz\b)", re.I)
 
 
+# A plan is not evidence that an experiment was performed.
+PROSPECTIVE = re.compile(
+    r"\b(?:akan (?:kami |saya |kita )?(?:diuji|uji|ukur|diukur|menguji|mengukur|menggunakan|membandingkan|melakukan|mencatat|menilai)|berencana|direncanakan|rencananya|merencanakan|ditargetkan|menargetkan|"
+    r"target(?:nya)?|sasaran|diharapkan|belum (?:kami |saya |pernah )?(?:uji|diuji|"
+    r"menguji|mengukur|diukur|melakukan pengujian|ada hasil|ada data))\b", re.I)
+OBSERVED = re.compile(
+    r"\b(?:tercatat|terukur|ditemukan|menunjukkan|hasilnya|(?:sudah|telah) (?:kami |saya )?"
+    r"(?:diuji|menguji|uji|diukur|mengukur|ukur)|kami (?:mengukur|menguji|mencatat))\b", re.I)
+
+
+def plan_only(answer):
+    """Keep an independent observation even when another experiment is planned."""
+    planned = False
+    for clause in re.split(r"[;!?\n]|\.(?!\d)|\b(?:tetapi|namun|sedangkan|sementara)\b", answer, flags=re.I):
+        marker = PROSPECTIVE.search(clause)
+        if marker:
+            planned = True
+            clause = clause[:marker.start()]
+        if OBSERVED.search(clause) or MEASURE.search(clause):
+            return False
+    return planned
+
+
 def measurements(text):
     from decimal import Decimal
     result = {}
     text = text.lower()
     for match in MEASURE.finditer(text):
         prefix = re.split(r"[.!?;\n]", text[max(0,match.start()-80):match.start()])[-1]
-        if re.search(r"\b(?:target|sasaran|jika|bila|misalnya|ambang|batas|seandainya|andaikan)\b", prefix):
+        if PROSPECTIVE.search(prefix) or re.search(r"\b(?:jika|bila|misalnya|contohnya|ambang|batas|seandainya|andaikan)\b", prefix):
             continue
         name,value,unit = match.groups()
         name = re.sub(r"macro[ -]?f1","macro f1",name)
@@ -132,7 +155,7 @@ def measurements(text):
 
 def different_measurement(answer,material):
     actual=measurements(answer)
-    if not actual or re.search(r"\b(jika|bila|seandainya|target|misalnya|contohnya|andaikan)\b",answer,re.I):
+    if not actual:
         return None
     expected=measurements(material)
     for k,values in actual.items():

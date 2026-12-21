@@ -61,3 +61,40 @@ class Answers(IsolatedAsyncioTestCase):
                     d=await ex.decide(live,{})
                 self.assertEqual(d.action,"probe")
                 self.assertNotEqual(d.question,question)
+
+    async def test_plan_is_not_an_observed_result(self):
+        for answer in [
+            "Kami akan menguji latensi pada perangkat uji menggunakan tiga skenario jaringan.",
+            "Target latensi 500 ms pada perangkat uji.",
+            "Kami belum mengukur latensi pada perangkat uji.",
+        ]:
+            with self.subTest(answer=answer),patch.object(ex,"generate",side_effect=AssertionError):
+                stats={}
+                decision=await ex.decide(example(answer),stats)
+                self.assertEqual(decision.action,"probe")
+                self.assertIn("kriteria",decision.question)
+                self.assertTrue(stats["planned_only"])
+                self.assertFalse(stats["evidence_signal"])
+                self.assertFalse(stats.get("reserve_used"))
+                self.assertEqual(stats["policy_reason"],"missing_evidence")
+
+    def test_observation_plus_future_work(self):
+        for answer in [
+            "Kami akan mengukur latensi. Pada percobaan awal tercatat 250 ms.",
+            "Latensi 250 ms, sedangkan target latensi 200 ms.",
+            "Kami sudah menguji latensi dan akan menguji akurasi.",
+            "Jika perangkat baru digunakan, latensi akan berubah.",
+        ]:
+            with self.subTest(answer=answer):
+                self.assertFalse(probes.plan_only(answer))
+        self.assertEqual(probes.different_measurement(
+            "Latensi 350 ms. Kami menargetkan latensi 250 ms.", "Latensi 250 ms"),"latensi")
+
+    async def test_plan_does_not_repeat_clarification(self):
+        live=example("Kami akan menguji latensi pada perangkat uji.")
+        live.history.append(ex.Turn(source=1,question="Apa kriteria keberhasilan pengujian latensi?",
+                                    answer="Kami akan mengukur latensi pada perangkat uji."))
+        with patch.object(ex,"generate",side_effect=AssertionError):
+            stats={}
+            self.assertEqual((await ex.decide(live,stats)).action,"finish")
+            self.assertEqual(stats["policy_reason"],"already_clarified")

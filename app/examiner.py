@@ -850,7 +850,7 @@ def scoped_report(src,sources,report):
 def method_guard(text):
     """Reject copied task directions and loaded rebuttals before selection."""
     q = " ".join(re.findall(r"\w+", text.casefold()))
-    if re.search(r"\b(?:claim|followup|question|frasa objek|label kolom|potensi bias atau membedakan)\b", q):
+    if re.search(r"\b(?:claim|followup|question|frasa objek|label kolom|potensi bias atau membedakan|sumber data atau indikator konkret|menguji kritis|hubungkan fokus|ulangi nama objek)\b", q):
         raise ValueError("method_instruction")
     if re.search(r"\b(?:membantah|menyangkal|membuktikan) bahwa\b", q):
         raise ValueError("loaded_premise")
@@ -870,15 +870,15 @@ def method_plan(selected, topics, schema):
         items.append(dict(claim=src.text, objek=rel[0], fokus=methods.focus(rel), **{
             k:topic[k] for k in ("support","report") if topic.get(k)}))
     props = schema["properties"]["cards"]["items"]["properties"]
-    props["question"]["pattern"] = r"^(Bagaimana Anda|Jika|Sejauh mana) [^?]+[?]$"
+    props["question"]["pattern"] = r"^(Bagaimana Anda menguji|Bagaimana Anda mengukur|Bagaimana Anda membedakan|Bagaimana Anda mendeteksi) [^?]+[?]$"
     props["followup"]["pattern"] = r"^(Bukti apa|Indikator apa|Data pembanding apa) [^?]+[?]$"
     return items
 
 
 METHOD_PLAN = RULES + """
 Satu kartu per topik, urut. Kedua kalimat memuat nama objek secara utuh.
-question = uji kritis sesuai fokus, kaitkan dengan cara kerja di materi.
-followup = sumber data atau indikator konkret untuk pemeriksaan independen.
+question: hubungkan fokus dengan objek dan metode yang digunakan.
+followup: ulangi nama objek, lalu cari pembanding baru yang spesifik. Tanyakan pengukuran lain.
 Gunakan bahasa lisan. Maksimal 18 kata per kalimat. Tanpa praduga atau label kolom."""
 
 
@@ -901,9 +901,12 @@ def method_cards(exam, sources, accepted, followups, stats):
         elif academic.challenge(prior.question,src.text)<4:
             reason = "weak_challenge"
         else:
-            if prepare_probe(exam,prior,followups.get(src.id),{"reserves":[]}):
+            trial = {"reserves":[]}
+            if prepare_probe(exam,prior,followups.get(src.id),trial):
                 continue
             reason = "invalid_probe"
+            if trial.get("reserve_rejections"):
+                stats.setdefault("method_probe_errors",{})[str(src.id)] = trial["reserve_rejections"][0]
             stats.setdefault("method_rejections",{})[str(src.id)] = reason
             if prepare_probe(exam,prior,probe,{"reserves":[]}):
                 followups[src.id] = probe

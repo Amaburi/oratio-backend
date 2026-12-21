@@ -52,7 +52,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: synthetic-0914
+          name: synthetic-0914-reviewed
           retention-days: 7
           path: |
             current.json

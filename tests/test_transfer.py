@@ -133,6 +133,8 @@ class Transfer(IsolatedAsyncioTestCase):
             self.assertEqual(failures(compare(report,after,["A"]),["A"]),["A/pair"])
 
     def test_reject_echo_and_loaded_rebuttal(self):
+        with self.assertRaises(ValueError):
+            ex.method_guard("Bagaimana Anda menguji kritis waktu tunggu penumpang?")
         for q in ["Bagaimana Anda menguji potensi bias atau membedakan pengaruh faktor lain dalam prosedur menghitung penghematan listrik?",
                   "Bagaimana Anda menguji claim penghematan listrik?",
                   "Bagaimana Anda menguji sumber data atau indikator konkret untuk penelitian?",

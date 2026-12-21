@@ -30,7 +30,10 @@ def questions(rel):
     if verb=="dinilai" and re.match(r"oleh (?:dua|tiga|empat|beberapa|[2-9]) ",detail):
         return (f"Jika {premise}, bagaimana Anda mengukur kesepakatan antarpenilai secara independen?",
                 f"Indikator apa yang membedakan kesepakatan nyata dari kecocokan karena kebetulan dalam penilaian {obj}?")
-    if verb=="dibandingkan" or "sebelum dan sesudah" in detail:
+    if "sebelum dan sesudah" in detail:
+        return (f"Jika {premise}, bagaimana Anda mengisolasi dampak intervensi dari tren waktu?",
+                f"Bagaimana Anda menguji risiko bias jika pola {obj} berubah secara musiman?")
+    if verb=="dibandingkan":
         return (f"Jika {premise}, bagaimana Anda menguji pengaruh faktor lain?",
                 f"Data pembanding apa yang Anda perlukan untuk menguji penjelasan alternatif terkait {obj}?")
     if verb=="dipilih" or detail.startswith(("di ", "pada ")):

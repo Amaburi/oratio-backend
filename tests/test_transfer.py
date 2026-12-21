@@ -77,3 +77,27 @@ class Transfer(IsolatedAsyncioTestCase):
             self.assertEqual(stats["decision_origin"],"policy")
             self.assertEqual(stats["lead_origin"],"rule")
             self.assertTrue(stats["lead_ready"])
+
+    def test_scope_ranks_passenger_measurement_over_bus_intervals(self):
+        sources=[ex.Source(id=i,slide=i,text=t) for i,t in enumerate(NEW["Transportasi"],1)]
+        passage=NOTES["Transportasi"]
+        self.assertEqual(ex.scoped_report(sources[0],sources,passage),passage)
+        self.assertFalse(ex.scoped_report(sources[1],sources,passage))
+
+    async def test_empty_reserve_recovers_before_live_turn(self):
+        from benchmark_0913 import DECKS_13
+        sources=[ex.Source(id=i,slide=i,text=t) for i,t in enumerate(DECKS_13["Dokumen"],1)]
+        exam=ex.Exam(title="Dokumen",adaptive=True,current=None,candidates=sources,
+            context_slides=sources,history=[],probe_allowed=False,more=False,manuscript="")
+        async def fake(e,stats,prompt,data,schema,budget):
+            if budget==85:
+                raise TimeoutError()
+            return {"cards":[{"question":"Apa dampak jika persetujuan bertahap terlambat atau ditolak dalam proses pengajuan dokumen?"}
+                     if "Nomor dokumen" in t["claim"] else {} for t in data["topics"]]}
+        with patch.object(ex,"generate",side_effect=fake):
+            stats={}
+            first=await ex.decide(exam,stats)
+        self.assertTrue(stats["lead_ready"])
+        self.assertEqual(stats["decision_origin"],"policy")
+        self.assertEqual(stats["ranking"][0]["source"],first.source)
+        self.assertNotIn(first.source,[c["source"] for c in stats["bank"]])

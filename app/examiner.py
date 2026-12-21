@@ -822,6 +822,31 @@ async def attempt_turn(exam, stats):
         return await run_once(exam, stats, evidence, repair=True)
 
 
+def rule_pair(exam,sources,focus=""):
+    """Choose a complete pair only when both turns pass ordinary grounding."""
+    for src in sorted(sources,key=lambda s:len(focus_words(s.text)&focus_words(focus)),reverse=True):
+        for question in probes.options(src.text,src.text):
+            try:
+                candidate=grounded(exam,Card(source=src.id,question=question))
+            except ValueError:
+                continue
+            check={"reserves":[]}
+            prepare_selected(exam,[candidate],{},check)
+            if check["lead_ready"]:
+                return candidate
+
+
+def scoped_report(src,sources,report):
+    # Do not transfer a finding about one variable to a different one.
+    if not report:
+        return ""
+    words = focus_words(report)
+    score = len(words & focus_words(src.text))
+    if any(len(words & focus_words(s.text)) > score for s in sources):
+        return ""
+    return report
+
+
 def method_cards(exam, sources, accepted, followups, stats):
     """Keep strong model pairs. Rebuild weak cards only from an explicit slide relation."""
     by_source = {d.source:d for d in accepted}
@@ -832,7 +857,9 @@ def method_cards(exam, sources, accepted, followups, stats):
             continue
         prior = by_source.get(src.id)
         question,probe = methods.questions(rel)
-        if prior and rel[0].casefold() in norm(prior.question) and academic.challenge(prior.question,src.text)>=4:
+        if (prior and rel[0].casefold() in norm(prior.question)
+                and not re.search(r"\b(?:kegagalan|gagal|tidak mencakup)\b",norm(prior.question))
+                and academic.challenge(prior.question,src.text)>=4):
             if prepare_probe(exam,prior,followups.get(src.id),{"reserves":[]}):
                 continue
             if prepare_probe(exam,prior,probe,{"reserves":[]}):
@@ -898,6 +925,8 @@ async def run_once(exam, stats, evidence, repair=False):
                         start = max(0,source.text.find(anchor)-75)
                         claim = source.text[start:start+260]
                 report = evidence[source.id][0]["text"] if evidence.get(source.id) else ""
+                if methods.relation(source.text):
+                    report = scoped_report(source,selected,report)
                 topics.append(academic.brief(source,claim,link,report))
             fixed = bool(exam.context_slides) and not exam.cloud
             if fixed:
@@ -995,23 +1024,10 @@ async def run_once(exam, stats, evidence, repair=False):
                 selected = sources[:5]
                 accepted = method_cards(exam,selected,[],followups,stats)
             if fixed and not accepted and (repair or monotonic()-start_plan>25):
-                # A previously reviewed rule can itself serve as an opening,
-                # but only when it has a separate, validated second turn.
-                for src in selected:
-                    for question in probes.options(src.text,src.text):
-                        try:
-                            candidate = grounded(exam,Card(source=src.id,question=question))
-                        except ValueError:
-                            continue
-                        check={"reserves":[]}
-                        prepare_selected(exam,[candidate],{},check)
-                        if check["lead_ready"]:
-                            accepted.append(candidate)
-                            stats["rule_opening"]=True
-                            stats["decision_origin"]="policy"
-                            break
-                    if accepted:
-                        break
+                fallback = rule_pair(exam,selected)
+                if fallback:
+                    accepted.append(fallback)
+                    stats.update(rule_opening=True,decision_origin="policy")
             if not accepted:
                 raise ValueError("empty_plan")
             by_id = {s.id:s for s in selected}
@@ -1108,6 +1124,20 @@ async def run_once(exam, stats, evidence, repair=False):
                 except (TimeoutError,httpx.HTTPError,ValueError,KeyError,TypeError,IndexError) as exc:
                     stats["refill"]=type(exc).__name__
                 merge_generation(stats,refill)
+            if fixed and not any(c["source"]==accepted[0].source for c in stats["reserves"]):
+                fallback = rule_pair(exam,selected,accepted[0].question)
+                if fallback:
+                    # Replace the unsupported lead, not an unrelated bank entry.
+                    accepted[0] = fallback
+                    stats["bank"] = [c for c in stats["bank"] if c["source"]!=fallback.source]
+                    stats["bank_size"] = 1+len(stats["bank"])
+                    stats["ranking"] = [dict(source=fallback.source,**score(fallback))] + [
+                        r for r in stats["ranking"][1:] if r["source"]!=fallback.source]
+                    stats["reserves"] = [c for c in stats["reserves"] if c["source"]!=fallback.source]
+                    previous = stats["reserve_origins"].copy()
+                    prepare_selected(exam,[fallback],{},stats)
+                    stats["reserve_origins"] = previous | stats["reserve_origins"]
+                    stats.update(rule_opening=True,decision_origin="policy")
             if fixed:
                 stats["lead_ready"] = any(c["source"]==accepted[0].source for c in stats["reserves"])
                 for sid in stats.get("method_sources",[])+stats.get("method_probes",[]):

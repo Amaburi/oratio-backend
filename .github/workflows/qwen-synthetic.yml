@@ -39,7 +39,7 @@ jobs:
           cp benchmark_0913.py benchmark_transfer.py prior/
           cd prior
           python benchmark_transfer.py ../before.json
-      - name: Candidate with evidence checks
+      - name: Candidate with scoped evidence
         run: python benchmark_0913.py current.json
       - name: Previous
         run: |

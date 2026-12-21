@@ -42,6 +42,8 @@ class Transfer(IsolatedAsyncioTestCase):
             stats={}
             first=await ex.decide(exam,stats)
             self.assertTrue(stats["pair_first"])
+            self.assertTrue(stats["verbatim_opening"])
+            self.assertTrue(stats["verbatim_pair"])
             self.assertEqual(stats["lead_origin"],"model")
             exam.current=sources[first.source-1]
             exam.candidates=[s for s in sources if s.id!=first.source]
@@ -74,6 +76,9 @@ class Transfer(IsolatedAsyncioTestCase):
             stats={}
             first=await ex.decide(exam,stats)
             self.assertNotIn(bad,[first.question]+[b["question"] for b in stats["bank"]])
+            self.assertFalse(stats["verbatim_opening"])
+            self.assertFalse(stats["verbatim_pair"])
+            self.assertTrue(stats["method_rejections"])
             self.assertEqual(stats["decision_origin"],"policy")
             self.assertEqual(stats["lead_origin"],"rule")
             self.assertTrue(stats["lead_ready"])
@@ -101,3 +106,28 @@ class Transfer(IsolatedAsyncioTestCase):
         self.assertEqual(stats["decision_origin"],"policy")
         self.assertEqual(stats["ranking"][0]["source"],first.source)
         self.assertNotIn(first.source,[c["source"] for c in stats["bank"]])
+
+    def test_retrieval_kept_and_numeric_plan_untouched(self):
+        source=ex.Source(id=1,slide=1,text="Durasi layanan diukur pada akhir pekan.")
+        schema=ex.output_schema(count=1,paired=True)
+        topic=dict(report="Layanan berhenti pukul lima.",support="Lokasi berbeda.")
+        self.assertIsNone(ex.method_plan([source],[dict(topic,facts=["x"])],schema))
+        self.assertEqual(schema,ex.output_schema(count=1,paired=True))
+        item,=ex.method_plan([source],[topic],schema)
+        self.assertEqual(item,dict(topic,claim=source.text,objek="durasi layanan"))
+
+    def test_action_match_alone_cannot_pass_delivery_check(self):
+        from review_0913 import compare, failures
+        plan=dict(case="A",status="valid",expected="ask",live=False,ms=100,
+                  decision=dict(action="ask",source=1,question="Bagaimana Anda menguji?"),
+                  stats=dict(verbatim_pair=True,reserves=[dict(source=1,question="Bukti apa?")]))
+        probe=dict(case="A/pair",status="valid",expected="probe",live=True,ms=1,
+                   decision=dict(action="probe",source=1,question="Bukti apa?"),
+                   stats=dict(attempts=0,decision_origin="validated_reserve"))
+        report=dict(model="qwen",rows=[plan,probe])
+        self.assertFalse(failures(compare(report,report,["A"]),["A"]))
+        for change in [dict(decision=dict(probe["decision"],source=2)),
+                       dict(decision=dict(probe["decision"],question="Bukti lain?")),
+                       dict(stats=dict(probe["stats"],attempts=1))]:
+            after=dict(report,rows=[plan,dict(probe,**change)])
+            self.assertEqual(failures(compare(report,after,["A"]),["A"]),["A/pair"])

@@ -6,9 +6,12 @@ from review_0913 import compare, DECKS_13
 class Compare(unittest.TestCase):
     def setUp(self):
         self.report = dict(model="digest",rows=[
-            dict(case=name,expected="ask",live=False,status="valid",ms=8000)
+            dict(case=name,expected="ask",live=False,status="valid",ms=8000,
+                 decision=dict(action="ask",source=1),stats=dict(reserves=[dict(source=1,question="Bukti apa?")]))
             for name in DECKS_13]+[
-            dict(case=name+"/pair",expected="probe",live=True,status="valid",ms=40)
+            dict(case=name+"/pair",expected="probe",live=True,status="valid",ms=40,
+                 decision=dict(action="probe",source=1,question="Bukti apa?"),
+                 stats=dict(attempts=0,decision_origin="validated_reserve"))
             for name in DECKS_13])
 
     def test_failed_plan_does_not_hide_lost_pair(self):

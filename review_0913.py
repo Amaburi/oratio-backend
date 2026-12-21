@@ -34,10 +34,37 @@ def opening_review(rows, decks=DECKS_13):
     return result
 
 
+def delivered_pairs(rows, decks):
+    """Match the actual spoken-turn decision to the lead's own prebuilt card."""
+    result = {}
+    for name in decks:
+        plan = rows[name]
+        probe = rows.get(name+"/pair", {})
+        lead = plan.get("decision") or {}
+        turn = probe.get("decision") or {}
+        stats = plan.get("stats", {})
+        live = probe.get("stats", {})
+        source = lead.get("source")
+        delivered = (
+            plan["status"] == probe.get("status") == "valid"
+            and lead.get("action") == "ask" and turn.get("action") == "probe"
+            and source is not None and source == turn.get("source")
+            and live.get("decision_origin") == "validated_reserve"
+            and live.get("attempts") == 0 and bool(turn.get("question"))
+            and any(c.get("source") == source and c.get("question") == turn["question"]
+                    for c in stats.get("reserves", [])))
+        result[name] = dict(prepared_delivered=delivered,
+            original_pair=stats.get("verbatim_pair") if delivered else False)
+    return result
+
+
 def failures(delta, decks=DECKS_13):
     # Require all pairs even if both versions missed the same opening.
     failed = {key for key, (_,status) in delta["outcomes"].items() if status!="valid"}
     failed.update(name+"/pair" for name in decks if name+"/pair" not in delta["outcomes"])
+    for name, pair in delta["delivered"]["candidate"].items():
+        if not pair["prepared_delivered"]:
+            failed.add(name+"/pair")
     return sorted(failed)
 
 
@@ -60,6 +87,8 @@ def compare(before, after, decks=DECKS_13):
                 improvements=[k for k,(a,b) in outcomes.items() if a!="valid" and b=="valid"],
                 opening_review=dict(previous=opening_review(before["rows"],decks),
                                     candidate=opening_review(after["rows"],decks)),
+                delivered=dict(previous=delivered_pairs(left,decks),
+                               candidate=delivered_pairs(right,decks)),
                 outcomes=outcomes)
 
 

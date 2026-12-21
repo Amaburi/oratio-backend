@@ -404,11 +404,15 @@ def merge_generation(stats,refill):
         stats["tokens_per_second"]=round(1000*stats["eval_count"]/stats["eval_ms"],2)
 
 
-def refine_openings(exam,accepted,followups,stats):
+def refine_openings(exam,accepted,followups,stats,evidence=None):
     sources = {s.id:s for s in exam.candidates}
     for index,original in enumerate(accepted):
         src = sources[original.source]
-        for question,page in academic.sharpen(original.question,src,exam.context_slides):
+        passages = (evidence or {}).get(src.id,[])
+        report = next((hit for hit in passages if all(term in norm(hit["text"])
+                       for term in ("rekaman","segmen"))), None)
+        for question,page in academic.sharpen(original.question,src,exam.context_slides,
+                                              report["text"] if report else ""):
             try:
                 candidate = grounded(exam,Card(source=src.id,question=question))
             except ValueError:
@@ -422,7 +426,8 @@ def refine_openings(exam,accepted,followups,stats):
                 continue
             accepted[index] = candidate
             followups.pop(src.id,None)
-            stats.setdefault("refinements",[]).append(dict(source=src.id,support_slide=page))
+            support = dict(support_slide=page) if page else dict(report_page=report["page"])
+            stats.setdefault("refinements",[]).append(dict(source=src.id,**support))
             break
 
 
@@ -962,7 +967,7 @@ async def run_once(exam, stats, evidence, repair=False):
             stats["reserves"] = list(reserves.values())
             accepted = list(winners.values())
             if fixed:
-                refine_openings(exam,accepted,followups,stats)
+                refine_openings(exam,accepted,followups,stats,evidence)
                 # If possible, start with a fully validated pair instead of waiting for another inference.
                 for index,option in enumerate(accepted):
                     check = {"reserves":[]}

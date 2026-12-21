@@ -89,3 +89,19 @@ class Depth(IsolatedAsyncioTestCase):
         with patch.object(ex,"generate",side_effect=AssertionError):
             result=await ex.decide(exam,{})
         self.assertEqual(result.source,3)
+
+    async def test_report_compares_units_without_claiming_a_difference(self):
+        from benchmark_0913 import DECKS_13, PASSAGES
+        from unittest.mock import patch
+        source=ex.Source(id=1,slide=1,text=DECKS_13["SER"][0])
+        exam=fixture("plan").model_copy(update=dict(candidates=[source],context_slides=[source],
+            passages=[ex.Passage(page=9,text=PASSAGES["SER"])],retrieval="bm25"))
+        raw="Mengapa pengenalan emosi suara menggunakan HuBERT pada INESCO menghasilkan hasil yang berbeda per rekaman dan per segmen?"
+        with patch.object(ex,"generate",return_value={"cards":[{"question":raw}]}):
+            stats={}
+            output=await ex.decide(exam,stats)
+        self.assertTrue(output.question.startswith("Jika "),output.question)
+        self.assertEqual(stats["refinements"],[dict(source=1,report_page=9)])
+        self.assertEqual(stats["decision_origin"],"model_with_evidence")
+        self.assertIn("rekaman panjang",stats["reserves"][0]["question"])
+        self.assertNotIn(PASSAGES["SER"],str(stats))

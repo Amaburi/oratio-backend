@@ -4,6 +4,12 @@ import re
 # Both the opening and the source must mention the same object.
 # The second cue is verified in the source. Scenarios stay hypothetical.
 RULES = (
+    (r"pengujian fungsional|penolakan akses",r"aturan bisnis|penolakan akses",
+     "Bukti apa dari {key} yang menunjukkan permintaan tanpa izin tidak mengubah data?",
+     "Skenario batas apa yang belum terwakili dalam {key}?"),
+    (r"pengenalan emosi|emosi suara",r"rekaman|penutur",
+     "Bagaimana Anda membedakan pengaruh identitas penutur dari pola emosi dalam {key}?",
+     "Bagaimana Anda mengukur risiko bias {key} pada penutur baru?"),
     (r"survei|kuesioner",r"responden|sampel|partisipan",
      "Apa risiko bias jika responden yang tidak menyelesaikan {key} memiliki karakteristik berbeda?",
      "Data pembanding apa yang dapat menunjukkan apakah peserta {key} mewakili populasi sasaran?"),
@@ -170,7 +176,7 @@ def shared_phrases(question,material):
     """Use only reviewed noun phrases found verbatim in both texts."""
     pattern = (r"\b(?:waktu respons|pemisahan penutur|hak akses|kontrol akses|nomor dokumen|"
                r"pengujian otomatis|data uji|data latih|pengumpulan data|ukuran sampel|"
-               r"curah hujan|latensi|akurasi|presisi|penomoran|persetujuan|kuesioner|"
+               r"penutur|pembicara|curah hujan|latensi|akurasi|presisi|penomoran|persetujuan|kuesioner|"
                r"survei|biaya|anggaran|sensor|metode interpolasi|kelembapan tanah|"
                r"macro f1|recall|pdf|huBERT|excel|mysql)\b")
     return [m.group() for m in re.finditer(pattern,material,re.I)

@@ -45,3 +45,22 @@ class Policy(IsolatedAsyncioTestCase):
     def test_malformed(self):
         with self.assertRaisesRegex(ValueError,"malformed_question"):
             check_language("apakah pengolahan excel dan pdf dalam aplikasi ini menggunakan teknologi apa saja?")
+
+    async def test_empty_bank_recovery(self):
+        for label,exam,_ in transfer_controls():
+            if label not in {"vague","conflict"}:
+                continue
+            exam.context_slides=[exam.current,*exam.candidates]
+            with self.subTest(label=label),patch("app.examiner.generate",side_effect=AssertionError):
+                stats={}
+                result=await decide(exam,stats)
+                self.assertEqual(result.action,"probe")
+                self.assertEqual(result.source,exam.current.id)
+                self.assertIn("penutur",result.question)
+                self.assertFalse(stats.get("reserve_used"))
+                self.assertEqual(stats["attempts"],0)
+                if label=="conflict":
+                    self.assertIn("apakah",result.question)
+                    self.assertNotIn("tidak tersebar",result.question)
+                else:
+                    self.assertTrue(stats["live_rule"])

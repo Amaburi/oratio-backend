@@ -351,6 +351,15 @@ def clarify_conflict(exam,turn,stats):
     if metric:
         label = {"macro f1":"Macro F1"}.get(metric,metric)
         question = f"Bukti apa yang dapat menjelaskan perbedaan angka {label} antara jawaban tadi dan materi presentasi?"
+    elif (stats.get("answer_signal") == "conflict" and
+          all(term in norm(text) for text in (turn.question,exam.current.text,turn.answer)
+              for term in ("data latih","data uji"))):
+        subjects = probes.shared_phrases(turn.question,exam.current.text)
+        subject = next((w.lower() for w in subjects if w.lower() in {"penutur","pembicara"}
+                        and w.lower() in norm(turn.answer)),None)
+        if not subject:
+            return None
+        question = f"Bukti apa yang dapat memastikan apakah {subject} yang sama muncul di data latih dan data uji?"
     elif probes.disputes_premise(turn.answer):
         phrases = probes.shared_phrases(turn.question,exam.current.text)
         if not phrases:
@@ -1019,6 +1028,19 @@ async def run_once(exam, stats, evidence, repair=False):
             prepared_probe = reserve_probe(exam,stats)
             if prepared_probe:
                 return prepared_probe
+        # Recover a missed preparation slot only for a vague, first response.
+        # Apply the same relevance and repetition checks as for cached probes.
+        if (reason == "missing_evidence" and state == "vague" and not stats.get("planned_only")
+                and not exam.cloud and exam.context_slides and needs_detail(turn.answer)):
+            for question in probes.options(exam.current.text,turn.question):
+                if not 15 <= len(question) <= 165:
+                    continue
+                card = Card(source=turn.source,question=question)
+                local = exam.model_copy(update={"reserves":[card]})
+                candidate = reserve_probe(local,stats)
+                if candidate:
+                    stats.update(decision_origin="policy",reserve_used=False,live_rule=True)
+                    return candidate
         if policy == "advance":
             actions = []
         if policy == "probe":

@@ -61,3 +61,17 @@ def focus(rel):
     return {"dinilai": "validitas alat ukur", "dicatat": "kelengkapan catatan",
             "dikelompokkan": "batas antarkategori", "dibandingkan": "faktor perancu",
             "dihitung": "keandalan data masukan"}.get(verb, "kesalahan pengukuran")
+
+
+def evidence_angle(rel):
+    """Possible independent checks, not claims that such records exist."""
+    return {
+        "tren waktu": "periode pembanding tanpa intervensi",
+        "konsistensi antarpenilai": "skor individual sebelum diskusi",
+        "keterwakilan sampel": "observasi di luar sampel awal",
+        "validitas alat ukur": "pengukuran kedua dengan instrumen berbeda",
+        "kelengkapan catatan": "rekonsiliasi dengan sumber independen",
+        "batas antarkategori": "klasifikasi ulang kasus ambigu",
+        "faktor perancu": "kelompok dengan kondisi awal setara",
+        "keandalan data masukan": "pemeriksaan silang catatan asli",
+    }.get(focus(rel), "pengukuran ulang dengan alat lain")

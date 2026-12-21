@@ -114,7 +114,8 @@ class Transfer(IsolatedAsyncioTestCase):
         self.assertIsNone(ex.method_plan([source],[dict(topic,facts=["x"])],schema))
         self.assertEqual(schema,ex.output_schema(count=1,paired=True))
         item,=ex.method_plan([source],[topic],schema)
-        self.assertEqual(item,dict(topic,claim=source.text,objek="durasi layanan",fokus="keterwakilan sampel"))
+        self.assertEqual(item,dict(topic,claim=source.text,objek="durasi layanan",fokus="keterwakilan sampel",
+                                   pembanding="observasi di luar sampel awal"))
 
     def test_action_match_alone_cannot_pass_delivery_check(self):
         from review_0913 import compare, failures

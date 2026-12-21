@@ -867,7 +867,8 @@ def method_plan(selected, topics, schema):
         rel = methods.relation(src.text)
         if not rel or topic.get("facts"):
             return None
-        items.append(dict(claim=src.text, objek=rel[0], fokus=methods.focus(rel), **{
+        items.append(dict(claim=src.text, objek=rel[0], fokus=methods.focus(rel),
+                          pembanding=methods.evidence_angle(rel), **{
             k:topic[k] for k in ("support","report") if topic.get(k)}))
     props = schema["properties"]["cards"]["items"]["properties"]
     props["question"]["pattern"] = r"^(Bagaimana Anda menguji|Bagaimana Anda mengukur|Bagaimana Anda membedakan|Bagaimana Anda mendeteksi) [^?]+[?]$"
@@ -876,10 +877,14 @@ def method_plan(selected, topics, schema):
 
 
 METHOD_PLAN = RULES + """
-Satu kartu per topik, urut. Kedua kalimat memuat nama objek secara utuh.
-question: hubungkan fokus dengan objek dan metode yang digunakan.
-followup: ulangi nama objek, lalu cari pembanding baru yang spesifik. Tanyakan pengukuran lain.
-Gunakan bahasa lisan. Maksimal 18 kata per kalimat. Tanpa praduga atau label kolom."""
+Satu kartu per topik sesuai urutan. Salin hanya nama objek secara utuh dalam kedua pertanyaan.
+question menguji fokus lewat kondisi hipotetis. Simpan pembanding untuk followup.
+followup meminta bukti baru dari pembanding. Jangan berasumsi bukti tersedia.
+Contoh gaya saja, jangan gunakan topiknya:
+Objek: berat paket. Fokus: ketelitian timbangan. Pembanding: beban standar.
+question: Bagaimana Anda mengukur berat paket jika timbangan bergeser dari titik nol?
+followup: Data pembanding apa dari beban standar yang diperlukan untuk mengoreksi berat paket?
+Maksimal 20 kata per pertanyaan."""
 
 
 def method_cards(exam, sources, accepted, followups, stats):
@@ -1052,6 +1057,10 @@ async def run_once(exam, stats, evidence, repair=False):
                     if fixed:
                         if system == METHOD_PLAN:
                             method_guard(item["question"])
+                            sample = r"\b(?:berat paket|timbangan|beban standar)\b"
+                            if not re.search(sample, selected[i].text, re.I) and re.search(
+                                    sample, item["question"] + " " + str(item.get("followup","")), re.I):
+                                raise ValueError("example_echo")
                             if isinstance(item.get("followup"), str):
                                 try:
                                     method_guard(item["followup"])
@@ -1105,7 +1114,7 @@ async def run_once(exam, stats, evidence, repair=False):
                 signals = score(d)
                 preferred = pair_first and d.source not in stats.get("method_sources",[]) and bool(
                     prepare_probe(exam,d,followups.get(d.source),{"reserves":[]}))
-                return (preferred, signals["total"]+2*signals["linked_terms"]+(signals["challenge"] if fixed else 0))
+                return (preferred and d.source not in stats.get("method_probes",[]), preferred, signals["total"]+2*signals["linked_terms"]+(signals["challenge"] if fixed else 0))
             accepted.sort(key=priority,reverse=True)
             winners, reserves = {}, {}
             for candidate in accepted:

@@ -74,3 +74,13 @@ class Specificity(IsolatedAsyncioTestCase):
                   "Jika dialek berbeda, bagaimana Anda mengukur perubahan Macro F1?",
                   "Bukti apa yang memvalidasi penghematan listrik yang dihitung dari konsumsi bulanan?"]:
             academic.check(q.lower(),src,{})
+
+    def test_observation_is_not_a_device_failure(self):
+        src=ex.Source(id=1,slide=1,text=DECKS_13["Banjir"][0])
+        topics=[academic.brief(src,src.text,dict(angle="failure",task="Uji kegagalan."))]
+        briefs,_=ex.mixed_plan(topics)
+        self.assertIn("elevasi",briefs[0]["andaikan"])
+        self.assertNotIn("kegagalan",briefs[0]["tujuan"])
+        with self.assertRaisesRegex(ValueError,"variable_as_device"):
+            academic.check("jika curah hujan sama, apakah kegagalan elevasi berbeda memengaruhi risiko banjir?",src,{})
+        academic.check("bagaimana anda mengukur dampak kegagalan sensor curah hujan?",src,{})

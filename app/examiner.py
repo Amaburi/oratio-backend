@@ -981,7 +981,11 @@ def mixed_plan(topics):
         brief = dict(id=key,claim=claim,obyek=anchor,tujuan=topic["goal"]["test"])
         if paired and not topic.get("facts"):
             # Supply a potential failure mode, never a presumed result.
-            brief["andaikan"] = academic.scenario(claim)
+            condition = academic.scenario(claim)
+            if condition:
+                brief["andaikan"] = condition
+                if topic["goal"]["kind"] == "failure":
+                    brief["tujuan"] = "Uji pengaruh kondisi ini terhadap kesimpulan."
         for k in ("support","report","facts"):
             if topic.get(k):
                 brief[k] = topic[k]

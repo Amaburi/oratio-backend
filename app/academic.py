@@ -59,6 +59,8 @@ def check(q, source, link):
     if q.startswith(("apa itu ", "apa pengertian ", "apa definisi ")):
         raise ValueError("no_critical_angle")
     material = (source.text+" "+link.get("support","")).lower()
+    if re.search(r"\bkegagalan (?:elevasi|curah hujan|suhu udara|ketinggian wilayah)\b",q):
+        raise ValueError("variable_as_device")
     if re.search(r"\bmembedakan (?:penghematan|konsumsi|akurasi|latensi|durasi|biaya)\b[^?,]{0,50} (?:dari|dengan) periode (?:sebelum|setelah|sesudah)\b",q):
         raise ValueError("incompatible_comparison")
     if re.search(r"\b(?:jika|bila|seandainya)\b[^?]+, (?:bagaimana|berapa) (?:skor |nilai )?(?:macro[ -]?f1|akurasi|latensi|recall|presisi)(?:nya)?\?$",q):

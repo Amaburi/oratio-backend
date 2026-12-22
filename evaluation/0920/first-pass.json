@@ -1,0 +1,912 @@
+{
+  "run": 51021831347,
+  "commit": "6e07b55ed5ef4492e7f55963aa00819d56a9590b",
+  "model": "357c53fb659c",
+  "locks": {
+    "speech": "293290131e7138a5082e1920b17ec2e67d36a80a52ffb6b5944ac9930b2950f4",
+    "transit": "841daae450c135cd2ef0455b1c416c646cc4fa41a83601d6b44478b22b6ec525",
+    "advert": "89eba51002babb22c79547fe3360e735310ed8edd05cfa5407f77dc86ce8de6c",
+    "borrower": "76335e8c835e3e025acc5a49d5182008e36acb606cf8f2b1190b2e5385eac62f",
+    "churn": "589f583badce51ec0c17110ef5b0dcc9e61cd67272bd58dc12f5dad037e26af0"
+  },
+  "rows": [
+    {
+      "deck": "borrower",
+      "iteration": 1,
+      "lead": {
+        "status": "ok",
+        "ms": 16270.9,
+        "origin": "policy",
+        "attempts": 1,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 2,
+        "question": "Bagaimana Anda menguji apakah prediksi jumlah borrower lebih baik daripada memakai angka periode sebelumnya?"
+      },
+      "probe": {
+        "status": "ok",
+        "ms": 4.2,
+        "origin": "validated_reserve",
+        "attempts": 0,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 2,
+        "question": "Jika selisih rata-rata kecil, metrik apa yang mengungkap kesalahan besar saat jumlah borrower melonjak?"
+      },
+      "prepared": true,
+      "original": false,
+      "bank": 2,
+      "direct": false,
+      "retrieved": [
+        1,
+        5
+      ]
+    },
+    {
+      "deck": "churn",
+      "iteration": 1,
+      "lead": {
+        "status": "ok",
+        "ms": 14962.6,
+        "origin": "policy",
+        "attempts": 1,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [
+          "claim_mismatch"
+        ],
+        "source": 9,
+        "question": "Bagaimana Anda menguji kaitan DWE dengan status sleeper tanpa memakai aktivitas setelah status itu diketahui?"
+      },
+      "probe": {
+        "status": "ok",
+        "ms": 3.2,
+        "origin": "validated_reserve",
+        "attempts": 0,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 9,
+        "question": "Jika periode pengamatan digeser, indikator apa yang menunjukkan bahwa hubungan DWE dengan sleeper tetap stabil?"
+      },
+      "prepared": true,
+      "original": false,
+      "bank": 1,
+      "direct": false,
+      "retrieved": [
+        10,
+        11
+      ]
+    },
+    {
+      "deck": "borrower",
+      "iteration": 2,
+      "lead": {
+        "status": "ok",
+        "ms": 11733.9,
+        "origin": "policy",
+        "attempts": 1,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 2,
+        "question": "Bagaimana Anda menguji apakah prediksi jumlah borrower lebih baik daripada memakai angka periode sebelumnya?"
+      },
+      "probe": {
+        "status": "ok",
+        "ms": 3,
+        "origin": "validated_reserve",
+        "attempts": 0,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 2,
+        "question": "Jika selisih rata-rata kecil, metrik apa yang mengungkap kesalahan besar saat jumlah borrower melonjak?"
+      },
+      "prepared": true,
+      "original": false,
+      "bank": 2,
+      "direct": false,
+      "retrieved": [
+        1,
+        5
+      ]
+    },
+    {
+      "deck": "churn",
+      "iteration": 2,
+      "lead": {
+        "status": "ok",
+        "ms": 10523.7,
+        "origin": "model",
+        "attempts": 1,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [
+          "claim_mismatch"
+        ],
+        "source": 3,
+        "question": "Bagaimana jika terjadi peningkatan tarif layanan telepon seluler?"
+      },
+      "probe": {
+        "status": "ok",
+        "ms": 3.1,
+        "origin": "validated_reserve",
+        "attempts": 0,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 3,
+        "question": "Indikator apa yang bisa muncul jika tarif layanan meningkat?"
+      },
+      "prepared": true,
+      "original": true,
+      "bank": 2,
+      "direct": true,
+      "retrieved": [
+        6,
+        13
+      ]
+    },
+    {
+      "deck": "borrower",
+      "iteration": 3,
+      "lead": {
+        "status": "ok",
+        "ms": 11402.7,
+        "origin": "model",
+        "attempts": 1,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 4,
+        "question": "Bagaimana jika sistem tidak dapat menentukan confidence level untuk target borrower?"
+      },
+      "probe": {
+        "status": "ok",
+        "ms": 2,
+        "origin": "validated_reserve",
+        "attempts": 0,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 4,
+        "question": "Indikator apa yang menunjukkan sistem gagal dalam menentukan confidence level tersebut?"
+      },
+      "prepared": true,
+      "original": true,
+      "bank": 2,
+      "direct": true,
+      "retrieved": [
+        1,
+        8
+      ]
+    },
+    {
+      "deck": "churn",
+      "iteration": 3,
+      "lead": {
+        "status": "ok",
+        "ms": 11637.7,
+        "origin": "policy",
+        "attempts": 1,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [
+          "claim_mismatch"
+        ],
+        "source": 9,
+        "question": "Bagaimana Anda menguji kaitan DWE dengan status sleeper tanpa memakai aktivitas setelah status itu diketahui?"
+      },
+      "probe": {
+        "status": "ok",
+        "ms": 2.7,
+        "origin": "validated_reserve",
+        "attempts": 0,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 9,
+        "question": "Jika periode pengamatan digeser, indikator apa yang menunjukkan bahwa hubungan DWE dengan sleeper tetap stabil?"
+      },
+      "prepared": true,
+      "original": false,
+      "bank": 1,
+      "direct": false,
+      "retrieved": [
+        10,
+        11
+      ]
+    },
+    {
+      "deck": "borrower",
+      "iteration": 4,
+      "lead": {
+        "status": "ok",
+        "ms": 12043.5,
+        "origin": "model",
+        "attempts": 1,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 4,
+        "question": "Bagaimana jika sistem tidak dapat menentukan confidence level yang tepat untuk target borrower?"
+      },
+      "probe": {
+        "status": "ok",
+        "ms": 2,
+        "origin": "validated_reserve",
+        "attempts": 0,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 4,
+        "question": "Apa dampak jika confidence level yang ditentukan berbeda dari yang seharusnya?"
+      },
+      "prepared": true,
+      "original": true,
+      "bank": 2,
+      "direct": true,
+      "retrieved": [
+        1,
+        8
+      ]
+    },
+    {
+      "deck": "churn",
+      "iteration": 4,
+      "lead": {
+        "status": "ok",
+        "ms": 11747.6,
+        "origin": "policy",
+        "attempts": 1,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [
+          "claim_mismatch"
+        ],
+        "source": 9,
+        "question": "Bagaimana Anda menguji kaitan DWE dengan status sleeper tanpa memakai aktivitas setelah status itu diketahui?"
+      },
+      "probe": {
+        "status": "ok",
+        "ms": 3.1,
+        "origin": "validated_reserve",
+        "attempts": 0,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 9,
+        "question": "Jika periode pengamatan digeser, indikator apa yang menunjukkan bahwa hubungan DWE dengan sleeper tetap stabil?"
+      },
+      "prepared": true,
+      "original": false,
+      "bank": 1,
+      "direct": false,
+      "retrieved": [
+        10,
+        11
+      ]
+    },
+    {
+      "deck": "borrower",
+      "iteration": 5,
+      "lead": {
+        "status": "ok",
+        "ms": 12009.7,
+        "origin": "model",
+        "attempts": 1,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 4,
+        "question": "Bagaimana jika sistem tidak dapat menentukan confidence level yang tepat?"
+      },
+      "probe": {
+        "status": "ok",
+        "ms": 2,
+        "origin": "validated_reserve",
+        "attempts": 0,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 4,
+        "question": "Indikator apa yang akan muncul jika confidence level tidak dapat ditentukan?"
+      },
+      "prepared": true,
+      "original": true,
+      "bank": 2,
+      "direct": true,
+      "retrieved": [
+        1,
+        8
+      ]
+    },
+    {
+      "deck": "churn",
+      "iteration": 5,
+      "lead": {
+        "status": "ok",
+        "ms": 14650.5,
+        "origin": "policy",
+        "attempts": 1,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [
+          "unsupported_measurement",
+          "ambiguous_evidence"
+        ],
+        "source": 9,
+        "question": "Bagaimana Anda menguji kaitan DWE dengan status sleeper tanpa memakai aktivitas setelah status itu diketahui?"
+      },
+      "probe": {
+        "status": "ok",
+        "ms": 3.1,
+        "origin": "validated_reserve",
+        "attempts": 0,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 9,
+        "question": "Jika periode pengamatan digeser, indikator apa yang menunjukkan bahwa hubungan DWE dengan sleeper tetap stabil?"
+      },
+      "prepared": true,
+      "original": false,
+      "bank": 1,
+      "direct": false,
+      "retrieved": [
+        10,
+        11
+      ]
+    },
+    {
+      "deck": "speech",
+      "iteration": 1,
+      "lead": {
+        "status": "ok",
+        "ms": 17591.7,
+        "origin": "policy",
+        "attempts": 1,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [
+          "ambiguous_evidence"
+        ],
+        "source": 3,
+        "question": "Bagaimana Anda mengukur kesalahan Whisper jika dua penilai menulis transkripsi berbeda untuk audio yang sama?"
+      },
+      "probe": {
+        "status": "ok",
+        "ms": 4.6,
+        "origin": "validated_reserve",
+        "attempts": 0,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 3,
+        "question": "Bukti apa yang membedakan kesalahan Whisper dari kekeliruan penilai saat menyusun transkripsi acuan?"
+      },
+      "prepared": true,
+      "original": false,
+      "bank": 2,
+      "direct": false,
+      "retrieved": [
+        4,
+        1
+      ]
+    },
+    {
+      "deck": "transit",
+      "iteration": 1,
+      "lead": {
+        "status": "ok",
+        "ms": 15238.6,
+        "origin": "policy",
+        "attempts": 1,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [
+          "duplicate"
+        ],
+        "source": 10,
+        "question": "Bagaimana Anda membedakan pengaruh Sterilisasi terhadap headway dari perbedaan jam pengamatan?"
+      },
+      "probe": {
+        "status": "ok",
+        "ms": 3.9,
+        "origin": "validated_reserve",
+        "attempts": 0,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 10,
+        "question": "Jika headway berubah juga tanpa Sterilisasi, data pembanding apa yang bisa menguji penjelasan Anda?"
+      },
+      "prepared": true,
+      "original": false,
+      "bank": 1,
+      "direct": false,
+      "retrieved": [
+        1,
+        6
+      ]
+    },
+    {
+      "deck": "advert",
+      "iteration": 1,
+      "lead": {
+        "status": "ok",
+        "ms": 27533.3,
+        "origin": "policy",
+        "attempts": 1,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [
+          "probe_anchor"
+        ],
+        "source": 7,
+        "question": "Bagaimana Anda mengukur kontribusi genre dengan membandingkan model CART dengan dan tanpa prediktor itu?"
+      },
+      "probe": {
+        "status": "ok",
+        "ms": 3.8,
+        "origin": "validated_reserve",
+        "attempts": 0,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 7,
+        "question": "Jika pengaruh genre berubah saat data dibagi ulang, bukti apa yang menunjukkan bahwa hasil CART tetap stabil?"
+      },
+      "prepared": true,
+      "original": false,
+      "bank": 4,
+      "direct": false,
+      "retrieved": [
+        4,
+        13
+      ]
+    },
+    {
+      "deck": "speech",
+      "iteration": 2,
+      "lead": {
+        "status": "ok",
+        "ms": 9283.3,
+        "origin": "model",
+        "attempts": 1,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [
+          "ambiguous_evidence"
+        ],
+        "source": 7,
+        "question": "Apa dampak jika model Whisper AI gagal dalam memproses audio dengan nada yang berbeda dari \"aku suka bola\"?"
+      },
+      "probe": {
+        "status": "ok",
+        "ms": 3,
+        "origin": "validated_reserve",
+        "attempts": 0,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 7,
+        "question": "Bukti apa yang akan Anda berikan jika model Whisper AI gagal dalam memproses audio dengan nada yang berbeda?"
+      },
+      "prepared": true,
+      "original": true,
+      "bank": 2,
+      "direct": true,
+      "retrieved": [
+        4,
+        2
+      ]
+    },
+    {
+      "deck": "transit",
+      "iteration": 2,
+      "lead": {
+        "status": "ok",
+        "ms": 7617.5,
+        "origin": "policy",
+        "attempts": 1,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [
+          "duplicate"
+        ],
+        "source": 10,
+        "question": "Bagaimana Anda membedakan pengaruh Sterilisasi terhadap headway dari perbedaan jam pengamatan?"
+      },
+      "probe": {
+        "status": "ok",
+        "ms": 3.9,
+        "origin": "validated_reserve",
+        "attempts": 0,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 10,
+        "question": "Jika headway berubah juga tanpa Sterilisasi, data pembanding apa yang bisa menguji penjelasan Anda?"
+      },
+      "prepared": true,
+      "original": false,
+      "bank": 1,
+      "direct": false,
+      "retrieved": [
+        1,
+        6
+      ]
+    },
+    {
+      "deck": "advert",
+      "iteration": 2,
+      "lead": {
+        "status": "ok",
+        "ms": 15870.6,
+        "origin": "policy",
+        "attempts": 1,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [
+          "no_new_evidence",
+          "no_new_evidence"
+        ],
+        "source": 7,
+        "question": "Bagaimana Anda mengukur kontribusi genre dengan membandingkan model CART dengan dan tanpa prediktor itu?"
+      },
+      "probe": {
+        "status": "ok",
+        "ms": 4.1,
+        "origin": "validated_reserve",
+        "attempts": 0,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 7,
+        "question": "Jika pengaruh genre berubah saat data dibagi ulang, bukti apa yang menunjukkan bahwa hasil CART tetap stabil?"
+      },
+      "prepared": true,
+      "original": false,
+      "bank": 4,
+      "direct": false,
+      "retrieved": [
+        4,
+        13
+      ]
+    },
+    {
+      "deck": "speech",
+      "iteration": 3,
+      "lead": {
+        "status": "ok",
+        "ms": 5864.5,
+        "origin": "policy",
+        "attempts": 1,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [
+          "ambiguous_evidence",
+          "unsupported_result"
+        ],
+        "source": 3,
+        "question": "Bagaimana Anda mengukur kesalahan Whisper jika dua penilai menulis transkripsi berbeda untuk audio yang sama?"
+      },
+      "probe": {
+        "status": "ok",
+        "ms": 3,
+        "origin": "validated_reserve",
+        "attempts": 0,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 3,
+        "question": "Bukti apa yang membedakan kesalahan Whisper dari kekeliruan penilai saat menyusun transkripsi acuan?"
+      },
+      "prepared": true,
+      "original": false,
+      "bank": 1,
+      "direct": false,
+      "retrieved": [
+        4,
+        1
+      ]
+    },
+    {
+      "deck": "transit",
+      "iteration": 3,
+      "lead": {
+        "status": "ok",
+        "ms": 8862.1,
+        "origin": "policy",
+        "attempts": 1,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [
+          "duplicate"
+        ],
+        "source": 10,
+        "question": "Bagaimana Anda membedakan pengaruh Sterilisasi terhadap headway dari perbedaan jam pengamatan?"
+      },
+      "probe": {
+        "status": "ok",
+        "ms": 2.8,
+        "origin": "validated_reserve",
+        "attempts": 0,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 10,
+        "question": "Jika headway berubah juga tanpa Sterilisasi, data pembanding apa yang bisa menguji penjelasan Anda?"
+      },
+      "prepared": true,
+      "original": false,
+      "bank": 1,
+      "direct": false,
+      "retrieved": [
+        1,
+        6
+      ]
+    },
+    {
+      "deck": "advert",
+      "iteration": 3,
+      "lead": {
+        "status": "ok",
+        "ms": 15225.5,
+        "origin": "policy",
+        "attempts": 1,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [
+          "probe_anchor",
+          "ambiguous_evidence",
+          "claim_mismatch"
+        ],
+        "source": 7,
+        "question": "Bagaimana Anda mengukur kontribusi genre dengan membandingkan model CART dengan dan tanpa prediktor itu?"
+      },
+      "probe": {
+        "status": "ok",
+        "ms": 3.8,
+        "origin": "validated_reserve",
+        "attempts": 0,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 7,
+        "question": "Jika pengaruh genre berubah saat data dibagi ulang, bukti apa yang menunjukkan bahwa hasil CART tetap stabil?"
+      },
+      "prepared": true,
+      "original": false,
+      "bank": 2,
+      "direct": false,
+      "retrieved": [
+        4,
+        13
+      ]
+    },
+    {
+      "deck": "speech",
+      "iteration": 4,
+      "lead": {
+        "status": "ok",
+        "ms": 9048.2,
+        "origin": "model",
+        "attempts": 1,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [
+          "ambiguous_evidence"
+        ],
+        "source": 7,
+        "question": "Apa dampak jika model Whisper AI gagal dalam memproses suara dengan isi audio \"aku suka bola\"?"
+      },
+      "probe": {
+        "status": "ok",
+        "ms": 4.6,
+        "origin": "validated_reserve",
+        "attempts": 0,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 7,
+        "question": "Bukti apa yang bisa menunjukkan bahwa model Whisper AI tidak dapat memproses suara dengan tepat?"
+      },
+      "prepared": true,
+      "original": true,
+      "bank": 2,
+      "direct": true,
+      "retrieved": [
+        4,
+        2
+      ]
+    },
+    {
+      "deck": "transit",
+      "iteration": 4,
+      "lead": {
+        "status": "ok",
+        "ms": 8635.1,
+        "origin": "policy",
+        "attempts": 1,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [
+          "duplicate"
+        ],
+        "source": 10,
+        "question": "Bagaimana Anda membedakan pengaruh Sterilisasi terhadap headway dari perbedaan jam pengamatan?"
+      },
+      "probe": {
+        "status": "ok",
+        "ms": 2.9,
+        "origin": "validated_reserve",
+        "attempts": 0,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 10,
+        "question": "Jika headway berubah juga tanpa Sterilisasi, data pembanding apa yang bisa menguji penjelasan Anda?"
+      },
+      "prepared": true,
+      "original": false,
+      "bank": 1,
+      "direct": false,
+      "retrieved": [
+        1,
+        6
+      ]
+    },
+    {
+      "deck": "advert",
+      "iteration": 4,
+      "lead": {
+        "status": "ok",
+        "ms": 11936.6,
+        "origin": "policy",
+        "attempts": 1,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [
+          "probe_anchor",
+          "no_new_evidence",
+          "claim_mismatch"
+        ],
+        "source": 7,
+        "question": "Bagaimana Anda mengukur kontribusi genre dengan membandingkan model CART dengan dan tanpa prediktor itu?"
+      },
+      "probe": {
+        "status": "ok",
+        "ms": 3.7,
+        "origin": "validated_reserve",
+        "attempts": 0,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 7,
+        "question": "Jika pengaruh genre berubah saat data dibagi ulang, bukti apa yang menunjukkan bahwa hasil CART tetap stabil?"
+      },
+      "prepared": true,
+      "original": false,
+      "bank": 3,
+      "direct": false,
+      "retrieved": [
+        4,
+        13
+      ]
+    },
+    {
+      "deck": "speech",
+      "iteration": 5,
+      "lead": {
+        "status": "ok",
+        "ms": 8614,
+        "origin": "model",
+        "attempts": 1,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [
+          "ambiguous_evidence"
+        ],
+        "source": 7,
+        "question": "Apa dampak jika model Whisper.ai gagal dalam memproses audio dengan berbagai nada dan nada yang berbeda?"
+      },
+      "probe": {
+        "status": "ok",
+        "ms": 3.1,
+        "origin": "validated_reserve",
+        "attempts": 0,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 7,
+        "question": "Bukti apa yang membedakan hasil Whisper.ai dari audio yang telah dilatih dengan berbagai nada?"
+      },
+      "prepared": true,
+      "original": true,
+      "bank": 2,
+      "direct": true,
+      "retrieved": [
+        4,
+        2
+      ]
+    },
+    {
+      "deck": "transit",
+      "iteration": 5,
+      "lead": {
+        "status": "ok",
+        "ms": 8122,
+        "origin": "policy",
+        "attempts": 1,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [
+          "duplicate"
+        ],
+        "source": 10,
+        "question": "Bagaimana Anda membedakan pengaruh Sterilisasi terhadap headway dari perbedaan jam pengamatan?"
+      },
+      "probe": {
+        "status": "ok",
+        "ms": 2.9,
+        "origin": "validated_reserve",
+        "attempts": 0,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 10,
+        "question": "Jika headway berubah juga tanpa Sterilisasi, data pembanding apa yang bisa menguji penjelasan Anda?"
+      },
+      "prepared": true,
+      "original": false,
+      "bank": 1,
+      "direct": false,
+      "retrieved": [
+        1,
+        6
+      ]
+    },
+    {
+      "deck": "advert",
+      "iteration": 5,
+      "lead": {
+        "status": "ok",
+        "ms": 12981.2,
+        "origin": "policy",
+        "attempts": 1,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [
+          "no_new_evidence",
+          "no_new_evidence"
+        ],
+        "source": 7,
+        "question": "Bagaimana Anda mengukur kontribusi genre dengan membandingkan model CART dengan dan tanpa prediktor itu?"
+      },
+      "probe": {
+        "status": "ok",
+        "ms": 3.7,
+        "origin": "validated_reserve",
+        "attempts": 0,
+        "retrieval": "bm25",
+        "deadline": false,
+        "errors": [],
+        "source": 7,
+        "question": "Jika pengaruh genre berubah saat data dibagi ulang, bukti apa yang menunjukkan bahwa hasil CART tetap stabil?"
+      },
+      "prepared": true,
+      "original": false,
+      "bank": 4,
+      "direct": false,
+      "retrieved": [
+        4,
+        13
+      ]
+    }
+  ]
+}

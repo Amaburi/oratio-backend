@@ -115,9 +115,11 @@ def disputes_premise(answer):
 
 
 # Only compare measurements with an explicit metric and unit. A delta is not a level.
-MEASURE = re.compile(
+METRIC = re.compile(
     r"\b(macro[ -]?f1|akurasi|presisi|recall|latensi|waktu respons|statement coverage|"
-    r"branch coverage|cakupan kode|durasi|tingkat kesalahan)"
+    r"branch coverage|cakupan kode|durasi|tingkat kesalahan)\b",re.I)
+MEASURE = re.compile(
+    METRIC.pattern +
     r"(?:\s+(?:sebesar|adalah|mencapai|sebenarnya|sekitar|tercatat|hanya|kami))*"
     r"\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*(%|persen\b|ms\b|milidetik\b|detik\b|hz\b)", re.I)
 
@@ -185,3 +187,40 @@ def shared_phrases(question,material):
                r"macro f1|recall|pdf|huBERT|excel|mysql)\b")
     return [m.group() for m in re.finditer(pattern,material,re.I)
             if re.search(r"\b"+re.escape(m.group())+r"\b",question,re.I)]
+
+
+def metric_answer(question, answer):
+    """For a single metric, exclude independent clauses about another metric.
+
+    Leave comparisons, inseparable claims and explicit corrections intact.
+    A following unit-only result belongs to the last explicitly named metric.
+    """
+    def names(text):
+        return {m.group().lower().replace("-", " ") for m in METRIC.finditer(text)}
+
+    target = names(question)
+    if (len(target) != 1 or not target < names(answer) or disputes_premise(answer)
+            or re.search(r"\b(?:dibandingkan dengan|berbanding|trade.off|sebaliknya|berkorelasi)\b",answer,re.I)):
+        return answer
+    clauses = re.split(r"[;!?\n]|[.,](?!\d)|\b(?:tetapi|tapi|namun|sedangkan|sementara)\b",answer,flags=re.I)
+    keep = []
+    active = set()
+    matched = False
+    for clause in clauses:
+        found = names(clause)
+        if len(found)>1:
+            return answer
+        if found:
+            active = found
+            matched |= found == target
+        if active == target and clause.strip():
+            keep.append(clause.strip())
+    selected = ". ".join(keep)
+    return selected if matched and len(selected) <= 600 else answer
+
+
+def declared_threshold(answer):
+    return bool(re.search(
+        r"\b(?:target(?:nya)?|ambang|batas|maksimal|minimal|kurang dari|lebih dari|paling lama)"
+        r"[^.;!?]{0,55}?\d+(?:[.,]\d+)?\s*(?:%|persen\b|ms\b|milidetik\b|detik\b|hz\b)",
+        answer,re.I))

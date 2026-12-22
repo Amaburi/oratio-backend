@@ -334,11 +334,18 @@ def reserve_probe(exam, stats):
             result = grounded(exam,card,"probe")
         except ValueError:
             continue
-        candidates.append(((len(hits-topic),len(hits),len(words & topic)),result))
+        # A reserve that merely repeats the answer can have the most lexical hits.
+        # Prefer an independent check if it still connects to the same mechanism.
+        extra = words - answer - focus_words(turn.question) - {
+            "bukti","indikator","catatan","pembanding","membuktikan","mendukung",
+            "membedakan","diperlukan","bisa","perlu","terlihat","menilai","tetap"}
+        anchored = bool(hits-topic)
+        fresh = stats["policy_reason"] == "partial" and anchored and bool(extra)
+        candidates.append(((fresh,len(hits-topic),len(hits),len(words & topic)),result))
     if candidates:
         score,result = max(candidates,key=lambda c:c[0])
         stats.update(decision_origin="validated_reserve",reserve_used=True,
-                     reserve_answer_hits=score[1],policy="probe",attempts=0,inference_ms=0)
+                     reserve_answer_hits=score[2],policy="probe",attempts=0,inference_ms=0)
         return result
     return None
 
@@ -351,6 +358,14 @@ def clarify_conflict(exam,turn,stats):
     if metric:
         label = {"macro f1":"Macro F1"}.get(metric,metric)
         question = f"Bukti apa yang dapat menjelaskan perbedaan angka {label} antara jawaban tadi dan materi presentasi?"
+    elif (stats.get("answer_signal") == "conflict" and probes.plan_only(turn.answer)
+          and re.search(r"\bbelum\b",turn.answer,re.I)):
+        metrics = {name for name,unit in probes.measurements(exam.current.text)
+                   if name in norm(turn.question) and name in norm(turn.answer)}
+        if len(metrics) != 1:
+            return None
+        label = metrics.pop()
+        question = f"Jika pengukuran belum dilakukan, apa dasar pencantuman angka {label} di materi?"
     elif (stats.get("answer_signal") == "conflict" and
           all(term in norm(text) for text in (turn.question,exam.current.text,turn.answer)
               for term in ("data latih","data uji"))):
@@ -808,6 +823,13 @@ async def adaptive_decision(exam, stats):
 
 async def attempt_turn(exam, stats):
     start = monotonic()
+    if exam.history and exam.current and exam.context_slides and not exam.cloud:
+        turn = exam.history[-1]
+        scoped = probes.metric_answer(turn.question,turn.answer)
+        if scoped != turn.answer:
+            stats["metric_scoped"] = True
+            turn = turn.model_copy(update={"answer":scoped})
+            exam = exam.model_copy(update={"history":[*exam.history[:-1],turn]})
     try:
         evidence = await retrieve_context(exam, stats)
         return await run_once(exam, stats, evidence)
@@ -1316,7 +1338,10 @@ async def run_once(exam, stats, evidence, repair=False):
             for phrase in shared:
                 if norm(phrase) not in norm(turn.answer):
                     continue
-                question = f"Terkait {phrase}, kriteria apa yang akan Anda gunakan untuk menentukan apakah pengujian berhasil?"
+                if probes.declared_threshold(turn.answer):
+                    question = f"Bukti apa yang menjadi dasar Anda menetapkan kriteria keberhasilan untuk {phrase} tersebut?"
+                else:
+                    question = f"Terkait {phrase}, kriteria apa yang akan Anda gunakan untuk menentukan apakah pengujian berhasil?"
                 try:
                     planned = grounded(exam, Card(source=turn.source, question=question), "probe")
                 except ValueError:

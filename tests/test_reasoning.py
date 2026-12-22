@@ -165,3 +165,22 @@ class Reasoning(unittest.IsolatedAsyncioTestCase):
             follow.reserves = [ex.Card(**c) for c in stats["reserves"]]
             probe = await ex.decide(follow,{})
             self.assertEqual((probe.action,probe.source),("probe",2))
+
+    def test_each_comparison_is_reachable(self):
+        texts = [*CASES.values(), TRANSIT+" Pagi hari.", "Prediktor CART meliputi genre dan durasi.",
+                 "Churn dan sleeper mengikuti DWE serta DWG current month."]
+        for text in texts:
+            e = plan(text)
+            for kind,q,p in comparisons(text):
+                with self.subTest(kind=kind,q=q):
+                    lead = ex.grounded(e,ex.Card(source=1,question=q))
+                    stats = {"reserves":[]}
+                    self.assertTrue(ex.prepare_probe(e,lead,p,stats),stats)
+
+    def test_rotate_without_keeping_student_data(self):
+        from app.reasoning import variants
+        offsets = {}
+        first = next(variants(TRANSIT,offsets))
+        self.assertEqual(first,next(variants(TRANSIT,offsets)))
+        self.assertNotEqual(first,next(variants(TRANSIT,{})))
+        self.assertEqual(set(offsets),{"confounder"})

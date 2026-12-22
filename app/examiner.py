@@ -401,6 +401,8 @@ def prepare_probe(exam, opening, text, stats):
         card = Card(source=source.id,question=clean_question(text))
         if not deepens(opening.question,card.question):
             raise ValueError("no_new_angle")
+        if re.search(r"\b(?:audio|suara|rekaman) yang (?:telah |sudah )?dilatih\b",norm(card.question)):
+            raise ValueError("incompatible_comparison")
         grounded(check,card,"probe")
         # A valid sentence is not necessarily a usable follow-up.
         check = check.model_copy(update={"reserves":[card]})
@@ -453,9 +455,10 @@ def refine_openings(exam,accepted,followups,stats,evidence=None):
 def evidence_pairs(exam, sources, accepted, followups, stats):
     """Keep strong grounded pairs. Repair weak reasoning before ranking."""
     cards = {d.source:d for d in accepted}
+    offsets = {}
     for src in sources:
         prior = cards.get(src.id)
-        for kind, question, probe in reasoning.comparisons(src.text):
+        for kind, question, probe in reasoning.variants(src.text,offsets):
             if (prior and academic.challenge(prior.question,src.text)>=5
                     and len(academic.substantive_terms(prior.question) & academic.words(src.text)) >= 2
                     and not norm(prior.question).startswith("apa dampak")):

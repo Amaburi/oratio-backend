@@ -1,7 +1,7 @@
 """Select the next defensible question from locally retrieved slide evidence."""
 import asyncio
 from .rag import rank
-from . import academic, hybrid, probes, methods
+from . import academic, hybrid, probes, methods, reasoning
 import json
 from time import monotonic
 import re
@@ -402,6 +402,10 @@ def prepare_probe(exam, opening, text, stats):
         if not deepens(opening.question,card.question):
             raise ValueError("no_new_angle")
         grounded(check,card,"probe")
+        # A valid sentence is not necessarily a usable follow-up.
+        check = check.model_copy(update={"reserves":[card]})
+        if not reserve_probe(check,{"policy_reason":"missing_evidence"}):
+            raise ValueError("reserve_unreachable")
         stats["reserves"].append(card.model_dump())
         return True
     except ValueError as exc:
@@ -444,6 +448,32 @@ def refine_openings(exam,accepted,followups,stats,evidence=None):
             support = dict(support_slide=page) if page else dict(report_page=report["page"])
             stats.setdefault("refinements",[]).append(dict(source=src.id,**support))
             break
+
+
+def evidence_pairs(exam, sources, accepted, followups, stats):
+    """Keep strong grounded pairs. Repair weak reasoning before ranking."""
+    cards = {d.source:d for d in accepted}
+    for src in sources:
+        prior = cards.get(src.id)
+        for kind, question, probe in reasoning.comparisons(src.text):
+            if (prior and academic.challenge(prior.question,src.text)>=5
+                    and len(academic.substantive_terms(prior.question) & academic.words(src.text)) >= 2
+                    and not norm(prior.question).startswith("apa dampak")):
+                if prepare_probe(exam,prior,followups.get(src.id),{"reserves":[]}):
+                    break
+            if any(similar(question,d.question) for sid,d in cards.items() if sid!=src.id):
+                continue
+            try:
+                new = grounded(exam,Card(source=src.id,question=question))
+            except ValueError:
+                continue
+            if not prepare_probe(exam,new,probe,{"reserves":[]}):
+                continue
+            cards[src.id] = new
+            followups[src.id] = probe
+            stats.setdefault("reasoning_pairs",{})[str(src.id)] = kind
+            break
+    return list(cards.values())
 
 
 def prepare_selected(exam,accepted,followups,stats):
@@ -1296,6 +1326,8 @@ async def run_once(exam, stats, evidence, repair=False):
                     rejection(stats, exc)
             if pair_first:
                 accepted = method_cards(exam,selected,accepted,followups,stats)
+            if fixed:
+                accepted = evidence_pairs(exam,sources[:5],accepted,followups,stats)
             if fixed and not accepted and (repair or pair_first or monotonic()-start_plan>25):
                 selected = sources[:5]
                 accepted = method_cards(exam,selected,[],followups,stats)
@@ -1306,7 +1338,7 @@ async def run_once(exam, stats, evidence, repair=False):
                     stats.update(rule_opening=True,decision_origin="policy")
             if not accepted:
                 raise ValueError("empty_plan")
-            by_id = {s.id:s for s in selected}
+            by_id = {s.id:s for s in sources[:5]}
             def score(d):
                 source = by_id[d.source]
                 link = academic.frame(exam,source)
@@ -1316,7 +1348,7 @@ async def run_once(exam, stats, evidence, repair=False):
                             related_slide=link.get("slide"),linked_terms=academic.linked(d.question,source,link))
             def priority(d):
                 signals = score(d)
-                preferred = (pair_first or (mixed and signals["challenge"]>=4)) and d.source not in stats.get("method_sources",[]) and bool(
+                preferred = (pair_first or (mixed and signals["challenge"]>=4)) and str(d.source) not in stats.get("reasoning_pairs",{}) and d.source not in stats.get("method_sources",[]) and bool(
                     prepare_probe(exam,d,followups.get(d.source),{"reserves":[]}))
                 # A prepared probe must not give a vague lead an unconditional win.
                 score_value = signals["total"] + 2*signals["linked_terms"]
@@ -1370,7 +1402,7 @@ async def run_once(exam, stats, evidence, repair=False):
                         stats["fact_bound_source"] = src.id
                         if src.id in enriched and src.id == accepted[0].source:
                             stats["decision_origin"] = "model_with_evidence"
-            if fixed and not stats.get("bank_deadline") and not stats["lead_ready"] and not paired and not repair and monotonic()-start_plan < 32:
+            if fixed and accepted[0].source in {x.id for x in selected} and not stats.get("bank_deadline") and not stats["lead_ready"] and not paired and not repair and monotonic()-start_plan < 32:
                 # One targeted request for an uncovered topic. Never discard a validated opening.
                 lead = accepted[0]
                 brief = next(t for x,t in zip(selected,topics) if x.id==lead.source)
@@ -1430,6 +1462,11 @@ async def run_once(exam, stats, evidence, repair=False):
                 for sid in stats.get("method_sources",[])+stats.get("method_probes",[]):
                     if str(sid) in stats["reserve_origins"]:
                         stats["reserve_origins"][str(sid)]="rule"
+                for key in stats.get("reasoning_pairs",{}):
+                    if key in stats["reserve_origins"]:
+                        stats["reserve_origins"][key]="rule"
+                if str(accepted[0].source) in stats.get("reasoning_pairs",{}):
+                    stats["decision_origin"]="policy"
                 if accepted[0].source in stats.get("method_sources",[]):
                     stats["decision_origin"]="policy"
                 stats["lead_origin"] = stats["reserve_origins"].get(str(accepted[0].source))
@@ -1495,6 +1532,12 @@ async def run_once(exam, stats, evidence, repair=False):
                 if candidate:
                     stats.update(decision_origin="policy",reserve_used=False,live_rule=True)
                     return candidate
+        # No live inference on a missing reserve in a local slide session.
+        bounded = bool(exam.context_slides and not exam.cloud and
+                       reason in {"missing_evidence","partial"} and not stats.get("planned_only"))
+        if bounded:
+            stats["reserve_miss"] = reason
+            policy = stats["policy"] = "advance"
         if policy == "advance":
             actions = []
         if policy == "probe":
@@ -1561,6 +1604,22 @@ Pilih probe. Pertahankan satu istilah anchors dan objek jawaban. Gali bukti baru
         if policy == "advance" and ready:
             stats["decision_origin"] = "prepared"
             return ready
+        if bounded:
+            # Only move to a new topic if its pair survives the normal checks.
+            for src in sources:
+                for _,question,probe in reasoning.comparisons(src.text):
+                    try:
+                        lead = grounded(exam,Card(source=src.id,question=question))
+                    except ValueError:
+                        continue
+                    check = {"reserves":[]}
+                    if prepare_probe(exam,lead,probe,check):
+                        stats.update(decision_origin="policy",reserves=check["reserves"])
+                        return lead
+            if not exam.more:
+                stats["decision_origin"] = "policy"
+                return validate(exam, Decision(action="finish",source=0,question="",evidence=""))
+            raise ValueError("no_action")
         if policy == "advance" and not sources and not exam.more:
             stats["decision_origin"] = "policy"
             return validate(exam, Decision(action="finish",source=0,question="",evidence=""))

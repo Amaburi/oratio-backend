@@ -105,7 +105,7 @@ LENSES = (
     (r"pembicara|penutur|speaker", "split",
      "Kinerja pada suara yang dikenal belum menjamin generalisasi.", "Minta bukti pemisahan identitas penutur saat evaluasi."),
     (r"efisiensi|waktu proses|mempercepat", "impact",
-     "Perubahan proses belum mengukur manfaatnya.", "Minta pembanding dengan beban kerja setara."),
+     "Perubahan proses belum mengukur manfaatnya.", "Tentukan pembanding dari kondisi yang tertulis dalam materi."),
 )
 
 
@@ -202,6 +202,17 @@ def check_premise(q, source, link):
                  r"gunakan istilah (?:teknis|objek)|isi (?:json|question))\b",q):
         raise ValueError("instruction_echo")
     material = " ".join((source.text+" "+link.get("support","")).casefold().split())
+    if "beban kerja setara" in q and "beban kerja" not in material:
+        raise ValueError("instruction_echo")
+    if re.search(r"\b(?:arsitektur|performa) [^?]{1,45}tidak sesuai dengan isi audio",q):
+        raise ValueError("incompatible_comparison")
+    if re.search(r"\b(?:dwe|dwg)\b", q):
+        if "durasi minimal" in q and "durasi minimal" not in material:
+            raise ValueError("unsupported_measurement")
+        if ("bulan sebelumnya" in q and "current month" in material
+                and not re.search("bulan sebelumnya|previous month",material)
+                and not re.search(r"\b(jika|bila|seandainya|dibandingkan)\b",q)):
+            raise ValueError("unsupported_period")
     verdict = re.compile(r"\b(?:tidak memuaskan|tidak akurat|tidak efektif|gagal total|"
                          r"(?:lebih )?(?:buruk|unggul|rendah|tinggi) dari(?:pada)?|"
                          r"terbukti (?:efektif|berhasil|gagal)|"

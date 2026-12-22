@@ -59,6 +59,12 @@ def check(q, source, link):
     if q.startswith(("apa itu ", "apa pengertian ", "apa definisi ")):
         raise ValueError("no_critical_angle")
     material = (source.text+" "+link.get("support","")).lower()
+    if re.search(r"\bmembedakan (?:penghematan|konsumsi|akurasi|latensi|durasi|biaya)\b[^?,]{0,50} (?:dari|dengan) periode (?:sebelum|setelah|sesudah)\b",q):
+        raise ValueError("incompatible_comparison")
+    if re.search(r"\b(?:jika|bila|seandainya)\b[^?]+, (?:bagaimana|berapa) (?:skor |nilai )?(?:macro[ -]?f1|akurasi|latensi|recall|presisi)(?:nya)?\?$",q):
+        raise ValueError("hypothetical_score")
+    if re.search(r"\bmemvalidasi (?!bahwa |apakah )[^?,]{2,54} (?<!yang )(?:dihitung|dinilai|diukur|dipilih|dicatat) (?:dari|oleh|dengan|pada)\b",q):
+        raise ValueError("malformed_question")
     if re.search(r"(tailwind(?: css)?|html2canvas|css)\b.{0,38}\b(menghasilkan|membuat|menulis|mengekspor|mencetak|membangkitkan) (?:dokumen |file |berkas )?pdf\b",q) or re.search(
         r"(?:jspdf|pdf-lib).{0,30}(?:mengatur gaya css|merender html ke canvas)",q):
         raise ValueError("technology_role")
@@ -292,7 +298,7 @@ def sharpen(question, source, context, report=""):
         yield "Jika isi dokumen berubah, bukti apa dalam jejak audit yang menghubungkan persetujuan dengan versi yang diperiksa?",source.slide
     if "pengujian fungsional" in q and "pengujian fungsional" in text and "akses" in text:
         yield "Dalam pengujian fungsional, bagaimana Anda membedakan penolakan akses di tampilan dari penolakan di server?",source.slide
-    if ("penomoran" in q or "nomor" in q) and all(w in text for w in ("nomor","rollback","commit","dibatalkan")):
+    if ("penomoran" in q or "nomor" in q) and all(re.search(r"\b"+w+r"\b",text) for w in ("nomor","rollback","commit","dibatalkan")):
         yield "Jika transaksi gagal sebelum commit, bagaimana Anda membedakan status nomor itu dari nomor dokumen yang dibatalkan setelah terbit?",source.slide
     if "penutur" in q and "penutur" in text and "latih" in text and "uji" in text:
         yield "Bagaimana Anda mengisolasi pengaruh identitas penutur jika kalimat yang sama muncul di data latih dan data uji?",source.slide

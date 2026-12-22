@@ -1,4 +1,5 @@
 """Simulate the structured local Ollama response at the HTTP boundary."""
+import asyncio
 import json
 from contextlib import asynccontextmanager
 from unittest import IsolatedAsyncioTestCase
@@ -67,3 +68,67 @@ class BankPairs(IsolatedAsyncioTestCase):
                 self.assertFalse(stats["verbatim_pair"])
                 self.assertEqual(stats["lead_origin"],"rule")
                 self.assertNotIn(invalid,[r["question"] for r in stats["reserves"]])
+
+    def test_only_finished_slots_at_every_cut(self):
+        cards={"topik_2":{"question":'Jika data berisi "}", apa dampaknya?',"followup":"Indikator apa?"},
+               "topik_1":{"question":"Bagaimana Anda mengukur latensi?"}}
+        text=json.dumps(cards,indent=2)
+        boundary=text.index('},')+1
+        last=text.rindex('}',0,-1)+1
+        for end in range(len(text)+1):
+            expected={} if end<boundary else {"topik_2":cards["topik_2"]} if end<last else cards
+            self.assertEqual(ex.completed_slots(text[:end],cards),expected)
+        self.assertEqual(ex.completed_slots('{"topik_9":{}}',cards),{})
+        self.assertEqual(ex.completed_slots('{"topik_1":{"question":"first"},"topik_1":{}}',cards),
+                         {"topik_1":{"question":"first"}})
+
+    async def test_deadline_uses_closed_object_only(self):
+        class Stall:
+            def raise_for_status(self):
+                pass
+
+            async def aiter_lines(self):
+                for part in ['{"topik_2":',json.dumps(self.cards),',"topik_1":{"question":"partial']:
+                    yield json.dumps({"message":{"content":part},"done":False})
+                await asyncio.sleep(5)
+
+        response=Stall()
+        response.cards=self.cards(self.probe)["topik_2"]
+        closed=asyncio.Event()
+
+        @asynccontextmanager
+        async def stream(*args,**kwargs):
+            try:
+                yield response
+            finally:
+                closed.set()
+
+        original=ex.stream_bank
+        async def short(client,payload,stats):
+            return await original(client,payload,stats,budget=.05)
+        stats={}
+        with patch("httpx.AsyncClient.stream",side_effect=stream) as calls,patch.object(ex,"stream_bank",side_effect=short):
+            lead=await ex.decide(self.exam,stats)
+            calls.assert_called_once()
+        self.assertTrue(closed.is_set())
+        self.assertTrue(stats["bank_deadline"])
+        self.assertEqual(stats["complete_slots"],1)
+        self.assertEqual(stats["bank"],[])
+        self.assertEqual(lead.question,self.lead)
+        self.assertTrue(stats["verbatim_pair"])
+
+    async def test_cancel_is_not_a_successful_partial_result(self):
+        @asynccontextmanager
+        async def cancel(*args,**kwargs):
+            raise asyncio.CancelledError()
+            yield
+        with patch("httpx.AsyncClient.stream",side_effect=cancel),self.assertRaises(asyncio.CancelledError):
+            await ex.decide(self.exam,{})
+
+    async def test_broken_stream_is_protocol_failure(self):
+        @asynccontextmanager
+        async def broken(method,url,**kwargs):
+            yield httpx.Response(200,request=httpx.Request(method,url),
+                                json={"done":False,"message":{"content":"{}"}})
+        with patch("httpx.AsyncClient.stream",side_effect=broken),self.assertRaises(ex.OllamaProtocolError):
+            await ex.decide(self.exam,{})

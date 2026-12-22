@@ -872,7 +872,7 @@ def scoped_report(src,sources,report):
 def method_guard(text):
     """Reject copied task directions and loaded rebuttals before selection."""
     q = " ".join(re.findall(r"\w+", text.casefold()))
-    if re.search(r"\b(?:claim|followup|question|frasa objek|label kolom|potensi bias atau membedakan|sumber data atau indikator konkret|yang diperlukan untuk mengoreksi|menguji kritis|hubungkan fokus|ulangi nama objek)\b", q):
+    if re.search(r"\b(?:claim|followup|question|topik_[0-9]+|frasa objek|label kolom|potensi bias atau membedakan|sumber data atau indikator konkret|yang diperlukan untuk mengoreksi|menguji kritis|hubungkan fokus|ulangi nama objek)\b", q):
         raise ValueError("method_instruction")
     if re.search(r"\b(?:membantah|menyangkal|membuktikan) bahwa\b", q):
         raise ValueError("loaded_premise")
@@ -881,7 +881,7 @@ def method_guard(text):
     if re.search(r"\b(?:mengukur perancu|mendeteksi validitas|membedakan perbandingan|keterwakelan)\b",q):
         raise ValueError("malformed_question")
     tokens = q.split()
-    prompt = " ".join(re.findall(r"\w+", METHOD_PLAN.casefold()))
+    prompt = " ".join(re.findall(r"\w+", (METHOD_PLAN + " " + BANK_PLAN).casefold()))
     if any(" ".join(tokens[i:i+5]) in prompt for i in range(len(tokens)-4)):
         raise ValueError("method_instruction")
 
@@ -893,6 +893,36 @@ def method_delta(opening, probe):
                       "dibutuhkan memberikan mendukung mengonfirmasi".split())
     if not (concepts(probe) - concepts(opening) - scaffolding):
         raise ValueError("no_new_evidence")
+
+
+def mixed_plan(topics):
+    """Give the first two sources evidence slots without doubling the whole bank."""
+    fields, briefs = {}, []
+    for index, topic in enumerate(topics):
+        key = f"topik_{index+1}"
+        paired = index < 2
+        item = output_schema(paired=paired)["properties"]["cards"]["items"]
+        if paired:
+            props = item["properties"]
+            props["question"]["pattern"] = r"^(Bagaimana Anda menguji|Bagaimana Anda membedakan|Bagaimana Anda mengukur|Jika) [^?]+[?]$"
+            props["followup"]["pattern"] = r"^(Bukti apa|Indikator apa|Data pembanding apa) [^?]+[?]$"
+        fields[key] = item
+        claim = topic["claim"]
+        phrases = probes.shared_phrases(claim,claim)
+        anchor = topic["goal"].get("anchor") or (phrases[0] if phrases else "")
+        brief = dict(id=key,claim=claim,obyek=anchor,tujuan=topic["goal"]["test"])
+        for k in ("support","report","facts"):
+            if topic.get(k):
+                brief[k] = topic[k]
+        briefs.append(brief)
+    schema = dict(type="object",properties=fields,required=list(fields),additionalProperties=False)
+    return briefs,schema
+
+
+BANK_PLAN = RULES + """
+Setiap topik berdiri sendiri. Pakai obyek dari topik yang sama di kedua kalimat.
+question menguji batas metode dalam kondisi tertentu. followup meminta bukti baru atau pembanding independen.
+Gunakan istilah spesifik dari claim. Jangan salin tujuan. Jangan sebut angka. Maksimal 16 kata per kalimat."""
 
 
 def method_plan(selected, topics, schema):
@@ -1120,9 +1150,16 @@ async def run_once(exam, stats, evidence, repair=False):
                 if items:
                     data["topics"] = items
                     system = METHOD_PLAN
+            mixed = fixed and not repair and not pair_first and len(selected) >= 3
+            if mixed:
+                data["topics"],schema = mixed_plan(topics)
+                system = BANK_PLAN
+                stats["pair_slots"] = 2
             result = await generate(exam, stats, system, data, schema, 380 if fixed else 620)
             raw_pairs = {}
             cards = result.get("cards") if isinstance(result, dict) else None
+            if mixed and isinstance(result,dict) and cards is None:
+                cards = [result.get(key) for key in schema["required"]]
             if not isinstance(cards, list):
                 raise ValueError("invalid_plan")
             accepted = []
@@ -1133,6 +1170,17 @@ async def run_once(exam, stats, evidence, repair=False):
                     if not isinstance(item, dict) or not isinstance(item.get("question"), str):
                         raise ValueError("question_format")
                     if fixed:
+                        if mixed:
+                            method_guard(item["question"])
+                            if isinstance(item.get("followup"),str):
+                                try:
+                                    method_guard(item["followup"])
+                                    method_delta(item["question"],item["followup"])
+                                    if not focus_words(item["followup"]) & focus_words(item["question"]) & focus_words(selected[i].text):
+                                        raise ValueError("probe_anchor")
+                                except ValueError as exc:
+                                    rejection(stats,exc)
+                                    item = dict(item,followup=None)
                         if system == METHOD_PLAN:
                             method_guard(item["question"])
                             material = " ".join(str(v) for v in data["topics"][i].values()).casefold()
@@ -1192,7 +1240,7 @@ async def run_once(exam, stats, evidence, repair=False):
                             related_slide=link.get("slide"),linked_terms=academic.linked(d.question,source,link))
             def priority(d):
                 signals = score(d)
-                preferred = pair_first and d.source not in stats.get("method_sources",[]) and bool(
+                preferred = (pair_first or (mixed and signals["challenge"]>=4)) and d.source not in stats.get("method_sources",[]) and bool(
                     prepare_probe(exam,d,followups.get(d.source),{"reserves":[]}))
                 return (preferred and d.source not in stats.get("method_probes",[]), preferred, signals["total"]+2*signals["linked_terms"]+(signals["challenge"] if fixed else 0))
             accepted.sort(key=priority,reverse=True)

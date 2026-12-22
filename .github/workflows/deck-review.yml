@@ -1,0 +1,20 @@
+name: Deck evidence audit
+on:
+  push:
+    branches: [fix/planned-evidence]
+    paths: [".github/workflows/deck-review.yml"]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.txt python-pptx pypdf
+      - run: python check_real_evidence.py

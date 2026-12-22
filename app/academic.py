@@ -210,6 +210,22 @@ def check_premise(q, source, link):
 
 # Prefer questions asking for an observable test over restating the claim.
 # This is a ranking signal, never a grade for the student's research.
+# Question stems are not new scientific concepts. Compare against the
+# source after removing them from both sides, including conversational filler.
+SCAFFOLD = set("""
+bagaimana anda saudara mengapa jika bila ketika dampak risiko saja bukti indikator
+perlu apakah adanya terjadi digunakan memastikan menguji mengukur dapat membuktikan
+seberapa terhadap membedakan mendeteksi memverifikasi memvalidasi mengisolasi
+menelusuri mencegah menunjukkan diperlukan cara metode tersebut kriteria diteliti
+menjelaskan melakukan jelaskan menentukan menilai pengujian dilakukan penting
+benar tepat baik menurut bisa secara efektif pada mana bagaimana menerapkan
+""".split())
+
+
+def substantive_terms(text):
+    return words(text) - SCAFFOLD
+
+
 def challenge(question, claim):
     q = question.casefold()
     contrast = bool(re.search(
@@ -218,10 +234,7 @@ def challenge(question, claim):
     test = bool(re.search(
         r"\b(?:bukti|indikator|tolok ukur|kriteria|menguji|memverifikasi|mengukur|mengisolasi|"
         r"membedakan|mendeteksi|menelusuri|membuktikan|pembanding|mencegah)\b", q))
-    extra = words(q) - words(claim) - set(
-        "bagaimana anda saudara mengapa jika bila ketika dampak risiko apa saja bukti "
-        "indikator perlu apakah adanya apa terjadi digunakan menggunakan memastikan "
-        "untuk menguji mengukur dapat membuktikan seberapa terhadap".split())
+    extra = substantive_terms(q) - words(claim)
     return 2*int(contrast) + 3*int(test) + int(bool(extra)) - 3*int(not extra)
 
 
@@ -250,7 +263,8 @@ def sharpen(question, source, context, report=""):
                       re.search(r"penutur.{0,60}latih.{0,60}uji",p.text,re.I)),None)
         if other:
             yield "Bagaimana Anda menguji apakah pengenalan emosi tetap andal pada penutur yang tidak ikut pelatihan?",other.slide
-    if not re.match(r"^(apa dampak|apa risiko|bagaimana jika|bagaimana dampak|bagaimana anda membedakan dua penyebab)", q):
+    if (substantive_terms(q) - words(source.text) and
+            not re.match(r"^(apa dampak|apa risiko|bagaimana jika|bagaimana dampak|bagaimana anda membedakan dua penyebab)", q)):
         return
     if re.search(r"\d+%|\bbukti\b|\bindikator\b", q):
         return
@@ -278,5 +292,25 @@ def sharpen(question, source, context, report=""):
         yield "Jika isi dokumen berubah, bukti apa dalam jejak audit yang menghubungkan persetujuan dengan versi yang diperiksa?",source.slide
     if "pengujian fungsional" in q and "pengujian fungsional" in text and "akses" in text:
         yield "Dalam pengujian fungsional, bagaimana Anda membedakan penolakan akses di tampilan dari penolakan di server?",source.slide
+    if ("penomoran" in q or "nomor" in q) and all(w in text for w in ("nomor","rollback","commit","dibatalkan")):
+        yield "Jika transaksi gagal sebelum commit, bagaimana Anda membedakan status nomor itu dari nomor dokumen yang dibatalkan setelah terbit?",source.slide
     if "penutur" in q and "penutur" in text and "latih" in text and "uji" in text:
         yield "Bagaimana Anda mengisolasi pengaruh identitas penutur jika kalimat yang sama muncul di data latih dan data uji?",source.slide
+
+
+def scenario(claim):
+    """Select a hypothetical stressor only for a matching procedure."""
+    text = claim.casefold()
+    for cues, condition in (
+        (("penutur","latih","uji"), "kalimat sama diucapkan penutur berbeda"),
+        (("emosi","rekaman"), "durasi rekaman berbeda antarkelas"),
+        (("curah hujan","stasiun"), "hujan lokal tidak terdeteksi di stasiun terdekat"),
+        (("curah hujan","elevasi"), "curah hujan sama pada dua wilayah dengan elevasi berbeda"),
+        (("recall","peringatan palsu"), "recall naik bersamaan dengan peringatan palsu"),
+        (("persetujuan","audit"), "isi direvisi setelah satu tahap persetujuan"),
+        (("nomor","unik"), "dua pengajuan bersamaan dan satu dibatalkan"),
+        (("akses","peran"), "peran berubah di tengah sesi"),
+    ):
+        if all(re.search(r"\b"+re.escape(term)+r"\b",text) for term in cues):
+            return condition
+    return ""

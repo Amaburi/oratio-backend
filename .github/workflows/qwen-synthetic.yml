@@ -15,7 +15,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 08339c413aa128b09f48e68741f314f24c3b9469
+          ref: c40f244ad8a22868fb3d70e7ee312d86ab156e5b
           persist-credentials: false
           path: prior
       - uses: actions/setup-python@v5
@@ -52,7 +52,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: synthetic-0917-stream
+          name: synthetic-0918
           retention-days: 7
           path: |
             current.json

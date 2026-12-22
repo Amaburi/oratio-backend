@@ -979,6 +979,9 @@ def mixed_plan(topics):
         phrases = probes.shared_phrases(claim,claim)
         anchor = topic["goal"].get("anchor") or (phrases[0] if phrases else "")
         brief = dict(id=key,claim=claim,obyek=anchor,tujuan=topic["goal"]["test"])
+        if paired and not topic.get("facts"):
+            # Supply a potential failure mode, never a presumed result.
+            brief["andaikan"] = academic.scenario(claim)
         for k in ("support","report","facts"):
             if topic.get(k):
                 brief[k] = topic[k]
@@ -989,6 +992,7 @@ def mixed_plan(topics):
 
 BANK_PLAN = RULES + """
 Setiap topik berdiri sendiri. Pakai obyek dari topik yang sama di kedua kalimat.
+Jika ada andaikan, uji skenario itu dengan kata jika. Jangan menyatakannya sebagai fakta.
 question menguji batas metode dalam kondisi tertentu. followup meminta bukti baru atau pembanding independen.
 Gunakan istilah spesifik dari claim. Jangan salin tujuan. Jangan sebut angka. Maksimal 16 kata per kalimat."""
 
@@ -1310,7 +1314,13 @@ async def run_once(exam, stats, evidence, repair=False):
                 signals = score(d)
                 preferred = (pair_first or (mixed and signals["challenge"]>=4)) and d.source not in stats.get("method_sources",[]) and bool(
                     prepare_probe(exam,d,followups.get(d.source),{"reserves":[]}))
-                return (preferred and d.source not in stats.get("method_probes",[]), preferred, signals["total"]+2*signals["linked_terms"]+(signals["challenge"] if fixed else 0))
+                # A prepared probe must not give a vague lead an unconditional win.
+                score_value = signals["total"] + 2*signals["linked_terms"]
+                if fixed:
+                    score_value += signals["challenge"]
+                if pair_first:
+                    return (preferred and d.source not in stats.get("method_probes",[]),preferred,score_value)
+                return score_value + 2*int(preferred), preferred
             accepted.sort(key=priority,reverse=True)
             if (stats.get("_benchmark_recovery") is True and system == METHOD_PLAN
                     and accepted[0].source in stats.get("method_probes",[])

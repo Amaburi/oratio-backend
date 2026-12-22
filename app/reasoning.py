@@ -42,3 +42,34 @@ def comparisons(text):
         yield ("temporal_order",
                f"Bagaimana Anda menguji kaitan {activity} dengan status {outcome} tanpa memakai aktivitas setelah status itu diketahui?",
                f"Jika periode pengamatan digeser, indikator apa yang menunjukkan bahwa hubungan {activity} dengan {outcome} tetap stabil?")
+
+
+def answer_checks(text, question, answer):
+    """Ask about the student's method only if it attaches to this exact topic."""
+    subject = (r"headway|waktu tunggu|latensi|waktu respons|prediksi|transkripsi|"
+               r"akurasi|recall|presisi|churn|DWE|CART|pengenalan emosi|penutur|survei|"
+               r"persetujuan|nomor dokumen|pengujian|kontrol akses")
+    for hit in re.finditer(r"\b(?:" + subject + r")\b",answer,re.I):
+        key = hit.group()
+        pattern = r"\b" + re.escape(key) + r"\b"
+        if not all(re.search(pattern,part,re.I) for part in (text,question)):
+            continue
+        # A method mentioned only to reject it is not a commitment.
+        clause = re.split(r"[.;!?]",answer[:hit.start()])[-1] + re.split(r"[.;!?]",answer[hit.start():])[0]
+        if re.search(r"\b(?:tidak|belum|bukan|tanpa|jika|seandainya)\b",clause,re.I):
+            continue
+        for cue, gap, kind, probe in (
+            (r"rata[- ]rata|rerata", r"sebaran|pencilan|persentil|ekstrem", "dispersion",
+             f"Jika rata-rata {key} tetap sama, indikator apa yang dapat mengungkap perubahan pada kasus ekstrem?"),
+            (r"sebelum dan sesudah|sebelum dan setelah",r"kontrol|pembanding|tren", "control",
+             f"Untuk {key}, data pembanding apa yang bisa memisahkan pengaruh intervensi dari tren waktu?"),
+            (r"secara acak|random split",r"kebocoran|tumpang tindih|unit yang sama", "leakage",
+             f"Dalam evaluasi {key}, bukti apa yang Anda periksa untuk mendeteksi kebocoran antara data latih dan data uji?"),
+        ):
+            if kind == "control" and not re.search(
+                    r"\b(?:sterilisasi|intervensi|otomatisasi|digitalisasi|integrasi|penerapan|perlakuan)\b",text,re.I):
+                continue
+            if kind == "leakage" and not (re.search(r"\b(?:latih|pelatihan|training)\b",text,re.I) and re.search(r"\b(?:uji|test)\b",text,re.I)):
+                continue
+            if re.search(r"\b(?:"+cue+r")\b",clause,re.I) and not re.search(gap,answer,re.I):
+                yield kind,probe

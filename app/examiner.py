@@ -1515,6 +1515,17 @@ async def run_once(exam, stats, evidence, repair=False):
                     continue
                 stats.update(decision_origin="policy", attempts=0, inference_ms=0)
                 return planned
+        if (reason == "partial" and not exam.cloud and exam.context_slides
+                and not stats.get("planned_only") and not any(t.source==turn.source for t in exam.history[:-1])):
+            for gap,question in reasoning.answer_checks(exam.current.text,turn.question,turn.answer):
+                if not deepens(turn.question,question):
+                    continue
+                try:
+                    check = grounded(exam, Card(source=turn.source,question=question), "probe")
+                except ValueError:
+                    continue
+                stats.update(decision_origin="policy",policy="probe",answer_gap=gap,attempts=0,inference_ms=0)
+                return check
         if exam.reserves and not exam.cloud and not stats.get("planned_only"):
             prepared_probe = reserve_probe(exam,stats)
             if prepared_probe:
@@ -1616,10 +1627,19 @@ Pilih probe. Pertahankan satu istilah anchors dan objek jawaban. Gali bukti baru
                     if prepare_probe(exam,lead,probe,check):
                         stats.update(decision_origin="policy",reserves=check["reserves"])
                         return lead
+            other = rule_pair(exam,sources)
+            if other:
+                check = {"reserves":[]}
+                prepare_selected(exam,[other],{},check)
+                stats.update(decision_origin="policy",reserves=check["reserves"])
+                return other
             if not exam.more:
                 stats["decision_origin"] = "policy"
                 return validate(exam, Decision(action="finish",source=0,question="",evidence=""))
-            raise ValueError("no_action")
+            # The caller still has unseen slides. Don't fabricate an answer or
+            # issue a premature finish. Use the ordinary next-topic path only.
+            if not sources:
+                raise ValueError("no_action")
         if policy == "advance" and not sources and not exam.more:
             stats["decision_origin"] = "policy"
             return validate(exam, Decision(action="finish",source=0,question="",evidence=""))

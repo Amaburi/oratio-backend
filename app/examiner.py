@@ -671,6 +671,70 @@ class OllamaProtocolError(httpx.HTTPError):
     """Invalid transport envelope, distinct from a rejected generated question."""
 
 
+def completed_slots(raw, allowed):
+    """Decode complete top-level card objects only. Never repair partial strings."""
+    decoder = json.JSONDecoder()
+    pending = raw.lstrip()
+    cards = {}
+    if not pending.startswith("{"):
+        return cards
+    pending = pending[1:].lstrip()
+    while pending:
+        try:
+            key, end = decoder.raw_decode(pending)
+            if not isinstance(key,str) or key not in allowed or key in cards:
+                break
+            pending = pending[end:].lstrip()
+            if not pending.startswith(":"):
+                break
+            card, end = decoder.raw_decode(pending[1:].lstrip())
+            if not isinstance(card,dict):
+                break
+            pending = pending[1:].lstrip()[end:].lstrip()
+            if pending and pending[0] not in ",}":
+                break
+            cards[key] = card
+            if not pending.startswith(","):
+                break
+            pending = pending[1:].lstrip()
+        except ValueError:
+            break
+    return cards
+
+
+async def stream_bank(client, payload, stats, budget=30):
+    raw = ""
+    async def read():
+        nonlocal raw
+        async with client.stream("POST","http://127.0.0.1:11434/api/chat",json=payload) as response:
+            response.raise_for_status()
+            async for line in response.aiter_lines():
+                if not line.strip():
+                    continue
+                try:
+                    frame = json.loads(line)
+                    token = frame["message"]["content"]
+                    if not isinstance(token,str) or "error" in frame:
+                        raise ValueError
+                except (KeyError,TypeError,ValueError):
+                    raise OllamaProtocolError("ollama_protocol") from None
+                raw += token
+                if frame.get("done") is True:
+                    return frame
+        raise OllamaProtocolError("ollama_protocol")
+
+    try:
+        body = await asyncio.wait_for(read(),budget)
+    except TimeoutError:
+        body = {}
+        stats["bank_deadline"] = True
+    if stats.get("bank_deadline") or body.get("done_reason") == "length":
+        cards = completed_slots(raw,payload["format"]["properties"])
+        stats["complete_slots"] = len(cards)
+        raw = json.dumps(cards)
+    return body,raw
+
+
 async def generate(exam, stats, system, data, schema, budget):
     if exam.cloud:
         raise ValueError("local_only")
@@ -689,18 +753,22 @@ async def generate(exam, stats, system, data, schema, budget):
     started = monotonic()
     try:
         async with httpx.AsyncClient(trust_env=False, timeout=40) as client:
-            response = await client.post("http://127.0.0.1:11434/api/chat", json=payload)
+            if system == BANK_PLAN:
+                payload["stream"] = True
+                body,raw = await stream_bank(client,payload,stats)
+            else:
+                response = await client.post("http://127.0.0.1:11434/api/chat", json=payload)
+                response.raise_for_status()
+                try:
+                    body = response.json()
+                    raw = body["message"]["content"]
+                except (ValueError, TypeError, KeyError):
+                    raise OllamaProtocolError("ollama_protocol") from None
     except (asyncio.CancelledError, httpx.TimeoutException):
         stats["inference_interrupted"] = True
         raise
     finally:
         stats["inference_ms"] = stats.get("inference_ms",0)+round(1000*(monotonic()-started))
-    response.raise_for_status()
-    try:
-        body = response.json()
-        raw = body["message"]["content"]
-    except (ValueError, TypeError, KeyError):
-        raise OllamaProtocolError("ollama_protocol") from None
     if not isinstance(raw, str) or body.get("done") is False:
         raise OllamaProtocolError("ollama_protocol")
     for key in ("prompt_eval_count","eval_count"):
@@ -1223,7 +1291,7 @@ async def run_once(exam, stats, evidence, repair=False):
             if fixed and not accepted and (repair or pair_first or monotonic()-start_plan>25):
                 selected = sources[:5]
                 accepted = method_cards(exam,selected,[],followups,stats)
-            if fixed and not accepted and (repair or monotonic()-start_plan>25):
+            if fixed and not accepted and (repair or mixed or monotonic()-start_plan>25):
                 fallback = rule_pair(exam,selected)
                 if fallback:
                     accepted.append(fallback)
@@ -1288,7 +1356,7 @@ async def run_once(exam, stats, evidence, repair=False):
                         stats["fact_bound_source"] = src.id
                         if src.id in enriched and src.id == accepted[0].source:
                             stats["decision_origin"] = "model_with_evidence"
-            if fixed and not stats["lead_ready"] and not paired and not repair and monotonic()-start_plan < 32:
+            if fixed and not stats.get("bank_deadline") and not stats["lead_ready"] and not paired and not repair and monotonic()-start_plan < 32:
                 # One targeted request for an uncovered topic. Never discard a validated opening.
                 lead = accepted[0]
                 brief = next(t for x,t in zip(selected,topics) if x.id==lead.source)
@@ -1305,7 +1373,7 @@ async def run_once(exam, stats, evidence, repair=False):
                 except (TimeoutError,httpx.HTTPError,ValueError,KeyError,TypeError) as exc:
                     stats["lead_retry_error"]=type(exc).__name__
                 merge_generation(stats,extra_stats)
-            elif fixed and not pair_first and not stats["bank"] and len(selected)>1 and not repair and monotonic()-start_plan < 32:
+            elif fixed and not stats.get("bank_deadline") and not pair_first and not stats["bank"] and len(selected)>1 and not repair and monotonic()-start_plan < 32:
                 # One bounded refill during the opening only. Preserve a valid lead on failure.
                 lead = accepted[0]
                 target,brief = next((x,t) for x,t in zip(selected,topics) if x.id!=lead.source)

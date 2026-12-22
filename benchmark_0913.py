@@ -48,7 +48,7 @@ async def trial(exam, label, expected, rows):
           stats.get("rejections"),row["decision"],flush=True)
     if not exam.history:
         print("ORIGIN",label,stats.get("verbatim_opening"),stats.get("verbatim_pair"),
-              stats.get("method_rejections"),stats.get("method_probe_errors"),stats.get("probe_recovery"),stats.get("probe_recovery_ms"),flush=True)
+              stats.get("method_rejections"),stats.get("method_probe_errors"),stats.get("probe_recovery"),stats.get("probe_recovery_ms"),stats.get("bank_deadline"),stats.get("complete_slots"),flush=True)
     return decision,stats
 
 
